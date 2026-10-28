@@ -24,6 +24,7 @@ import { initVAssistantRoutes } from "./routes/v-assistant-routes";
 import { initWeatherRoutes } from "./routes/weather-routes";
 import { initPlacesRoutes } from "./routes/places-routes";
 import { initGuestsRoutes } from "./routes/guests-routes";
+import { initListsRoutes } from "./routes/lists-routes";
 import { initEffectsRoutes, setOnEffectsChanged } from "./routes/effects-routes";
 import { initZonesRoutes } from "./routes/zones-routes";
 import { startPresencePower } from "./automation/presence-power";
@@ -86,6 +87,7 @@ initIngestion();
 initAuthRoutes(app);
 // Guest registry (people who are not members + their relationship to each member).
 initGuestsRoutes(app);
+initListsRoutes(app);
 initSensorRoutes(app);
 initDeviceRoutes(app);
 initEffectsRoutes(app);

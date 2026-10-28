@@ -168,6 +168,22 @@ export function applySchema(db: DatabaseType.Database): void {
       PRIMARY KEY (guest_id, member_id)
     );
 
+    -- Lists: the household's named lists and notes ("súper", "home depot", "pendientes"). One row per list
+    -- (id = slug of the name); items are free text in order of addition. Writes come from the dashboard or
+    -- by voice (service token) through the same /lists routes.
+    CREATE TABLE IF NOT EXISTS lists (
+      id          TEXT PRIMARY KEY,           -- slug of the name, e.g. 'super'
+      name        TEXT NOT NULL,              -- display name, as it was first said
+      created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS list_items (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      list_id     TEXT NOT NULL REFERENCES lists(id) ON DELETE CASCADE,
+      text        TEXT NOT NULL,
+      created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_list_items_list ON list_items(list_id);
+
     CREATE INDEX IF NOT EXISTS idx_nodes_zone    ON nodes(zone);
     CREATE INDEX IF NOT EXISTS idx_nodes_category ON nodes(category);
     CREATE INDEX IF NOT EXISTS idx_devices_zone  ON devices(zone);
