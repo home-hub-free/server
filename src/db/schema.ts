@@ -60,6 +60,9 @@ export function applySchema(db: DatabaseType.Database): void {
       trigger_channel TEXT,                     -- sensor only
       trigger_at      TEXT,                     -- time only: 'HH:MM' | 'sunrise' | 'sunset'
       enabled         INTEGER NOT NULL DEFAULT 1,
+      once            INTEGER NOT NULL DEFAULT 0, -- temporary rule: fires at most once
+      expires_at      TEXT,                     -- temporary rule: lapses unfired (ISO)
+      fired_at        TEXT,                     -- temporary rule: when it fired (ISO)
       updated_at      TEXT NOT NULL DEFAULT (datetime('now'))
     );
     CREATE TABLE IF NOT EXISTS effect_arms (
@@ -188,6 +191,11 @@ export function applySchema(db: DatabaseType.Database): void {
   const effectsCols = db.prepare("PRAGMA table_info(effects)").all() as { name: string }[];
   if (effectsCols.some((c) => c.name === "trigger_node")) {
     db.exec("CREATE INDEX IF NOT EXISTS idx_effects_trigger ON effects(trigger_node);");
+    // Temporary rules (2026-10-28): additive + idempotent, like the timers columns below.
+    const tempCols: Array<[string, string]> = [["once", "INTEGER NOT NULL DEFAULT 0"], ["expires_at", "TEXT"], ["fired_at", "TEXT"]];
+    for (const [name, type] of tempCols) {
+      if (!effectsCols.some((c) => c.name === name)) db.exec(`ALTER TABLE effects ADD COLUMN ${name} ${type};`);
+    }
   }
 
   // Additive column for person-targeted reminders (PERCEPTION_TO_AGENT_PLAN §3.5). The CREATE above

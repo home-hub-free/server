@@ -384,3 +384,53 @@ describe("EffectsRepo.findDuplicate (D2 duplicate guard)", () => {
     expect(repo.findDuplicate(ruleA, b.id)).toBe(a.id);
   });
 });
+
+describe("EffectsRepo temporary rules (once / expiresAt / firedAt)", () => {
+  const repo = new EffectsRepo();
+  const shape = {
+    trigger: { source: "sensor" as const, nodeId: "pres-cocina", channel: "presence" },
+    arms: [{ when: [{ kind: "sensor" as const, nodeId: "pres-cocina", channel: "presence", op: "eq" as const, value: false }], set: { nodeId: "luz-cocina", channel: "power", value: false } }],
+    enabled: true,
+  };
+
+  it("round-trips once + expiresAt; standing rules keep their exact shape", () => {
+    repo.setAll([shape]);
+    const id = repo.add({ ...shape, once: true, expiresAt: "2026-06-01T23:00:00.000Z" });
+    const [standing, temp] = repo.summaries();
+    expect(standing).not.toHaveProperty("once");
+    expect(temp).toMatchObject({ id, once: true, expiresAt: "2026-06-01T23:00:00.000Z", firedAt: null, enabled: true });
+  });
+
+  it("is not a duplicate of a standing rule with the same shape (and vice versa)", () => {
+    repo.setAll([shape]);
+    expect(repo.findDuplicate({ ...shape, once: true })).toBeNull();
+    expect(repo.findDuplicate(shape)).not.toBeNull();
+  });
+
+  it("a used-up temporary rule does not block an identical new one; a live one does", () => {
+    repo.setAll([]);
+    const first = repo.add({ ...shape, once: true, expiresAt: "2099-01-01T00:00:00.000Z" });
+    expect(repo.findDuplicate({ ...shape, once: true })).toBe(first);
+    repo.markFired(first, "2026-06-01T12:00:00.000Z");
+    expect(repo.findDuplicate({ ...shape, once: true })).toBeNull();
+  });
+
+  it("markFired stamps and switches it off, only once", () => {
+    repo.setAll([]);
+    const id = repo.add({ ...shape, once: true, expiresAt: "2026-06-01T23:00:00.000Z" });
+    expect(repo.markFired(id, "2026-06-01T12:00:00.000Z")).toBe(true);
+    expect(repo.markFired(id, "2026-06-01T12:05:00.000Z")).toBe(false);
+    expect(repo.summaries()[0]).toMatchObject({ enabled: false, firedAt: "2026-06-01T12:00:00.000Z" });
+  });
+
+  it("sweepOnce switches off lapsed rules and deletes those done for more than a day", () => {
+    repo.setAll([shape]);
+    const lapsed = repo.add({ ...shape, once: true, expiresAt: "2026-06-01T10:00:00.000Z" });
+    const old = repo.add({ ...shape, arms: [{ ...shape.arms[0], set: { ...shape.arms[0].set, nodeId: "lampara" } }], once: true, expiresAt: "2026-05-30T10:00:00.000Z" });
+    repo.sweepOnce(new Date("2026-06-01T12:00:00.000Z"));
+    const ids = repo.summaries().map((s) => s.id);
+    expect(ids).not.toContain(old);
+    expect(repo.summaries().find((s) => s.id === lapsed)).toMatchObject({ enabled: false, firedAt: null });
+    expect(repo.summaries().filter((s) => !s.once)).toHaveLength(1); // the standing rule is untouched
+  });
+});

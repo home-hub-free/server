@@ -112,8 +112,14 @@ export function initEffectsRoutes(app: Express) {
   // management UI needs that to disable/delete a specific rule, and it's the same id
   // space the agent uses (/state + /delete-effect + /set-effect-enabled). The id is
   // additive — runtime callers read trigger/arms in-process via getAll(), not this route.
+  // Temporary rules that already fired or lapsed stay a day (for the voice layer, `?all=1`) but are
+  // not shown to the dashboard as live rules.
   app.get("/get-effects-dynamic", (request, response) => {
-    response.send(EffectsDB.summaries());
+    const now = Date.now();
+    const live = (s: { once?: boolean; firedAt?: string | null; expiresAt?: string | null }) =>
+      !s.once || (!s.firedAt && !(s.expiresAt && Date.parse(s.expiresAt) <= now));
+    const all = EffectsDB.summaries();
+    response.send(request.query?.all ? all : all.filter(live));
   });
 
   // Normalized flat view — single-arm rules only (multi-arm rules have no flat form).

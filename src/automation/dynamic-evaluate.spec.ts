@@ -5,6 +5,7 @@ import {
   conditionHolds,
   defaultTimeResolver,
   evaluate,
+  onceFires,
   triggerCovers,
   triggerMatches,
 } from "./dynamic-evaluate";
@@ -159,5 +160,41 @@ describe("compareOp + defaultTimeResolver", () => {
     expect(defaultTimeResolver("07:30")).toBe(450);
     expect(defaultTimeResolver("sunset")).toBeUndefined();
     expect(defaultTimeResolver("99:99")).toBeUndefined();
+  });
+});
+
+// Temporary rules (2026-10-28): «apaga la luz de la cocina cuando no haya nadie».
+describe("onceFires (temporary rules)", () => {
+  const emptyEvent: TriggerEvent = { source: "sensor", nodeId: "pres-cocina", channel: "presence", value: false };
+  const tempRule = (o: Partial<Effect> = {}): Effect => ({
+    trigger: { source: "sensor", nodeId: "pres-cocina", channel: "presence" },
+    arms: [{ when: [{ kind: "sensor", nodeId: "pres-cocina", channel: "presence", op: "eq", value: false }], set: { nodeId: "luz-cocina", channel: "power", value: false } }],
+    enabled: true,
+    once: true,
+    expiresAt: "2026-06-01T23:00:00",
+    ...o,
+  });
+
+  it("fires on the edge that fulfils it, with the write still needed", () => {
+    const r = onceFires(tempRule(), emptyEvent, reader({ "pres-cocina.presence": false, "luz-cocina.power": true }), at(12));
+    expect(r).toEqual({ fired: true, action: { nodeId: "luz-cocina", channel: "power", value: false } });
+  });
+
+  it("is used up even when the target is already at the value (no write)", () => {
+    const r = onceFires(tempRule(), emptyEvent, reader({ "pres-cocina.presence": false, "luz-cocina.power": false }), at(12));
+    expect(r).toEqual({ fired: true, action: null });
+  });
+
+  it("does not fire while the condition does not hold (someone is still there)", () => {
+    const r = onceFires(tempRule(), { ...emptyEvent, value: true }, reader({ "pres-cocina.presence": true, "luz-cocina.power": true }), at(12));
+    expect(r.fired).toBe(false);
+  });
+
+  it("never fires once fired, lapsed, disabled, or when it is a standing rule", () => {
+    const st = reader({ "pres-cocina.presence": false, "luz-cocina.power": true });
+    expect(onceFires(tempRule({ firedAt: "2026-06-01T11:00:00" }), emptyEvent, st, at(12)).fired).toBe(false);
+    expect(onceFires(tempRule({ expiresAt: "2026-06-01T11:00:00" }), emptyEvent, st, at(12)).fired).toBe(false);
+    expect(onceFires(tempRule({ enabled: false }), emptyEvent, st, at(12)).fired).toBe(false);
+    expect(onceFires(tempRule({ once: false }), emptyEvent, st, at(12)).fired).toBe(false);
   });
 });

@@ -156,6 +156,31 @@ export function computeActions(
 }
 
 /**
+ * A temporary (`once`) rule: does this event use it up? True when the trigger matches and an arm
+ * holds — even if the target is already at the value (the request is fulfilled either way). `action`
+ * is the write still needed (null when the change-guard says nothing would change). A disabled,
+ * fired or expired rule never fires.
+ */
+export function onceFires(
+  effect: Effect,
+  event: TriggerEvent,
+  readState: ChannelReader,
+  now: Date,
+  resolveTime: TimeResolver = defaultTimeResolver,
+): { fired: boolean; action: SetAction | null } {
+  const lapsed = effect.expiresAt ? Date.parse(effect.expiresAt) <= now.getTime() : false;
+  if (!effect.once || effect.enabled === false || effect.firedAt || lapsed) return { fired: false, action: null };
+  if (!triggerMatches(effect.trigger, event)) return { fired: false, action: null };
+  for (const arm of effect.arms) {
+    if (armHolds(arm, readState, now, resolveTime)) {
+      const current = readState(arm.set.nodeId, arm.set.channel);
+      return { fired: true, action: current !== arm.set.value ? arm.set : null };
+    }
+  }
+  return { fired: false, action: null };
+}
+
+/**
  * Is this trigger event COVERED by an enabled rule — i.e. does any rule's TRIGGER match
  * it (docs/EFFECTS_DYNAMIC.md §4, PATTERN_LIFECYCLE §D2/D3)? Coverage is about the
  * trigger matching, NOT about an action firing: a motion-triggered rule covers the motion

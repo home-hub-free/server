@@ -34,6 +34,10 @@ export interface EffectSummary {
   enabled: boolean;
   trigger: Trigger;
   arms: Arm[];
+  /** Temporary rules only (see Effect.once). */
+  once?: boolean;
+  expiresAt?: string | null;
+  firedAt?: string | null;
 }
 
 /**
@@ -60,13 +64,16 @@ let _delEffectById: ReturnType<typeof db.prepare> | undefined;
 let _delArmsByEffect: ReturnType<typeof db.prepare> | undefined;
 let _updEffect: ReturnType<typeof db.prepare> | undefined;
 let _updEffectEnabled: ReturnType<typeof db.prepare> | undefined;
+let _updEffectFired: ReturnType<typeof db.prepare> | undefined;
+let _lapseOnce: ReturnType<typeof db.prepare> | undefined;
+let _sweepOnce: ReturnType<typeof db.prepare> | undefined;
 let _insEffect: ReturnType<typeof db.prepare> | undefined;
 let _insArm: ReturnType<typeof db.prepare> | undefined;
 let _insCond: ReturnType<typeof db.prepare> | undefined;
 
 const selEffects = () =>
   (_selEffects ??= db.prepare(
-    `SELECT id, trigger_source, trigger_node, trigger_channel, trigger_at, enabled
+    `SELECT id, trigger_source, trigger_node, trigger_channel, trigger_at, enabled, once, expires_at, fired_at
      FROM effects ORDER BY id`,
   ));
 const selArms = () =>
@@ -86,14 +93,20 @@ const updEffect = () =>
   (_updEffect ??= db.prepare(
     `UPDATE effects SET trigger_source = @trigger_source, trigger_node = @trigger_node,
        trigger_channel = @trigger_channel, trigger_at = @trigger_at, enabled = @enabled,
-       updated_at = datetime('now')
+       once = @once, expires_at = @expires_at, updated_at = datetime('now')
      WHERE id = @id`,
   ));
 const updEffectEnabled = () => (_updEffectEnabled ??= db.prepare("UPDATE effects SET enabled = ? WHERE id = ?"));
+const updEffectFired = () =>
+  (_updEffectFired ??= db.prepare("UPDATE effects SET fired_at = ?, enabled = 0 WHERE id = ? AND once = 1 AND fired_at IS NULL"));
+const lapseOnce = () =>
+  (_lapseOnce ??= db.prepare("UPDATE effects SET enabled = 0 WHERE once = 1 AND fired_at IS NULL AND enabled = 1 AND expires_at <= ?"));
+const sweepOnce = () =>
+  (_sweepOnce ??= db.prepare("DELETE FROM effects WHERE once = 1 AND COALESCE(fired_at, expires_at) <= ?"));
 const insEffect = () =>
   (_insEffect ??= db.prepare(
-    `INSERT INTO effects (trigger_source, trigger_node, trigger_channel, trigger_at, enabled)
-     VALUES (@trigger_source, @trigger_node, @trigger_channel, @trigger_at, @enabled)`,
+    `INSERT INTO effects (trigger_source, trigger_node, trigger_channel, trigger_at, enabled, once, expires_at)
+     VALUES (@trigger_source, @trigger_node, @trigger_channel, @trigger_at, @enabled, @once, @expires_at)`,
   ));
 const insArm = () =>
   (_insArm ??= db.prepare(
@@ -113,6 +126,14 @@ interface EffectRow {
   trigger_channel: string | null;
   trigger_at: string | null;
   enabled: number;
+  once: number;
+  expires_at: string | null;
+  fired_at: string | null;
+}
+
+/** The temporary-rule fields of a row, only when it is one (standing rules keep their exact shape). */
+function onceOf(r: EffectRow): Pick<Effect, "once" | "expiresAt" | "firedAt"> {
+  return r.once ? { once: true, expiresAt: r.expires_at, firedAt: r.fired_at } : {};
 }
 interface ArmRow {
   id: number;
@@ -180,7 +201,7 @@ export class EffectsRepo {
         };
         return { when, set };
       });
-      return { trigger: rowToTrigger(er), arms, enabled: er.enabled !== 0 };
+      return { trigger: rowToTrigger(er), arms, enabled: er.enabled !== 0, ...onceOf(er) };
     });
   }
 
@@ -205,7 +226,20 @@ export class EffectsRepo {
         when: (selConds().all(ar.id) as CondRow[]).map(rowToCondition),
         set: { nodeId: ar.set_node, channel: ar.set_channel, value: JSON.parse(ar.set_value) },
       })),
+      ...onceOf(er),
     }));
+  }
+
+  /** A temporary rule fired: stamp it and switch it off (it never fires again). True if it was live. */
+  markFired(id: number, at: string): boolean {
+    return updEffectFired().run(at, id).changes > 0;
+  }
+
+  /** Housekeeping for temporary rules: switch off any that lapsed unfired by `now`, and delete those
+   *  that fired or lapsed more than a day ago (kept that long so the voice layer can read the outcome). */
+  sweepOnce(now: Date): void {
+    lapseOnce().run(now.toISOString());
+    sweepOnce().run(new Date(now.getTime() - 24 * 3600 * 1000).toISOString());
   }
 
   /** Append a single rule. Returns the new row's stable id (EFFECT_CREATION_REPAIR D2/2.3 —
@@ -226,6 +260,7 @@ export class EffectsRepo {
     const target = canonicalEffect(effect);
     for (const s of this.summaries()) {
       if (excludeId !== undefined && s.id === excludeId) continue;
+      if (s.once && (s.firedAt || !s.enabled)) continue; // a used-up or lapsed temporary rule blocks nothing
       if (canonicalEffect(s) === target) return s.id;
     }
     return null;
@@ -247,6 +282,8 @@ export class EffectsRepo {
         trigger_channel: t.source === "sensor" ? t.channel : null,
         trigger_at: t.source === "time" ? t.at : null,
         enabled: e.enabled === false ? 0 : 1,
+        once: e.once ? 1 : 0,
+        expires_at: e.once ? e.expiresAt ?? null : null,
       });
       if (res.changes === 0) return false; // unknown id — nothing to replace
       delArmsByEffect().run(eid); // ON DELETE CASCADE clears these arms' conditions
@@ -274,6 +311,8 @@ export class EffectsRepo {
       trigger_channel: t.source === "sensor" ? t.channel : null,
       trigger_at: t.source === "time" ? t.at : null,
       enabled: e.enabled === false ? 0 : 1,
+      once: e.once ? 1 : 0,
+      expires_at: e.once ? e.expiresAt ?? null : null,
     });
     const effectId = Number(info.lastInsertRowid);
     this.insertArms(effectId, e.arms);

@@ -202,7 +202,7 @@ export function stopTimers(): void {
  *  v-assistant say()); previously the zone was dropped here. */
 /** Real write: the same door as a spoken command relayed by the gateway — bypasses + latches the manual
  *  lock (a human asked for it, just earlier); a `setting` channel stays a setpoint (decideWritePolicy). */
-function defaultActuate(a: TimerAction, t: TimerRow): void {
+export function defaultActuate(a: TimerAction, t: Pick<TimerRow, "id">): void {
   const { findNode } = require("../handlers/node.handler");
   const { decideWritePolicy } = require("../routes/device-write-policy");
   const node = findNode(a.id);

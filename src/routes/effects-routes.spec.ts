@@ -236,3 +236,32 @@ describe("POST /set-effects (bulk replace)", () => {
     expect(EffectsDB.getAll()).toHaveLength(2);
   });
 });
+
+describe("temporary rules on the routes (2026-10-28)", () => {
+  it("/set-effect accepts a once rule even when a standing rule has the same shape", async () => {
+    await handlers["POST /set-effect"]({ body: { effect: sensorEffect() } }, fakeRes());
+    const res = fakeRes();
+    await handlers["POST /set-effect"]({ body: { effect: sensorEffect({ once: true, expiresAt: "2099-01-01T00:00:00.000Z" }) } }, res);
+    expect(res.statusCode).toBe(200);
+    expect(EffectsDB.summaries().filter((s) => s.once)).toHaveLength(1);
+  });
+
+  it("/get-effects-dynamic hides fired or lapsed once rules unless ?all=1", async () => {
+    await handlers["POST /set-effect"]({ body: { effect: sensorEffect() } }, fakeRes());
+    const live = fakeRes();
+    await handlers["POST /set-effect"]({ body: { effect: sensorEffect({ once: true, expiresAt: "2099-01-01T00:00:00.000Z" }) } }, live);
+    const lapsed = fakeRes();
+    await handlers["POST /set-effect"]({ body: { effect: sensorEffect({ once: true, expiresAt: "2000-01-01T00:00:00.000Z", arms: [{ when: [], set: { nodeId: "lamp", channel: "power", value: true } }] }) } }, lapsed);
+    const fired = fakeRes();
+    await handlers["POST /set-effect"]({ body: { effect: sensorEffect({ once: true, expiresAt: "2099-01-01T00:00:00.000Z", arms: [{ when: [], set: { nodeId: "fan", channel: "power", value: true } }] }) } }, fired);
+    EffectsDB.markFired(fired.body.id, new Date().toISOString());
+    const shown = fakeRes();
+    await handlers["GET /get-effects-dynamic"]({ query: {} }, shown);
+    expect(shown.body.map((s: any) => s.id)).toEqual(expect.arrayContaining([live.body.id]));
+    expect(shown.body.map((s: any) => s.id)).not.toContain(fired.body.id);
+    expect(shown.body.map((s: any) => s.id)).not.toContain(lapsed.body.id);
+    const all = fakeRes();
+    await handlers["GET /get-effects-dynamic"]({ query: { all: "1" } }, all);
+    expect(all.body).toHaveLength(4);
+  });
+});

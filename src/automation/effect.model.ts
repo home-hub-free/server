@@ -64,6 +64,12 @@ export interface Effect {
   trigger: Trigger;
   arms: Arm[];
   enabled: boolean;
+  /** A temporary rule (2026-10-28): a person's own deferred request («apaga la luz cuando no haya
+   *  nadie»). It fires at most once — through the user-command write policy, like a timer's deferred
+   *  command — then disables itself (`firedAt`). Unfired, it lapses at `expiresAt` (ISO). */
+  once?: boolean;
+  expiresAt?: string | null;
+  firedAt?: string | null;
 }
 
 /** The event that woke evaluation — a sensor channel change or a time-boundary fire. */

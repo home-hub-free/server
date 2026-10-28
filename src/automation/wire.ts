@@ -3,10 +3,13 @@ import { Node } from "../classes/node.class";
 import type { EventMeta } from "../clients/ingestion";
 import { nodes } from "../handlers/node.handler";
 import { EffectsDB } from "../routes/effects-routes";
-import { triggerCovers } from "./dynamic-evaluate";
+import { onceFires, triggerCovers } from "./dynamic-evaluate";
 import type { SetAction } from "./effect.model";
 import { onPresenceEdge } from "./presence-power";
 import { computeSetActions } from "./run-effects";
+import { channelValue } from "../clients/channels";
+import { defaultActuate } from "../timers/scheduler";
+import { log, EVENT_TYPES } from "../logger";
 
 /**
  * Apply effect-driven set-actions: actuate each target node's channel tagged
@@ -25,6 +28,34 @@ export function applyEffectActions(
 }
 
 /**
+ * Temporary rules (2026-10-28): «apaga la luz de la cocina cuando no haya nadie». On the edge that
+ * fulfils one, its write goes through the user-command write policy (a deferred voice request, like a
+ * timer's deferred command — not `automation`), then the rule is stamped fired and switched off. Fired
+ * even when the target is already at the value: the request is done either way.
+ */
+function fireTemporaryRules(nodeId: string, channel: string, value: boolean | number): void {
+  const now = new Date();
+  const read = (id: string, ch: string) => {
+    const n = nodes.find((x) => x.id === id);
+    return n ? channelValue(n.category, ch, n.value) : undefined;
+  };
+  for (const rule of EffectsDB.summaries()) {
+    if (!rule.once) continue;
+    const { fired, action } = onceFires(rule, { source: "sensor", nodeId, channel, value }, read, now);
+    if (!fired) continue;
+    if (!EffectsDB.markFired(rule.id, now.toISOString())) continue; // already used up
+    if (action) {
+      try {
+        defaultActuate({ id: action.nodeId, value: action.value, channel: action.channel }, { id: `rule-${rule.id}` });
+      } catch (e) {
+        log(EVENT_TYPES.error, [`Temporary rule ${rule.id}: action on ${action.nodeId} failed: ${(e as Error)?.message ?? e}`]);
+      }
+    }
+    log(EVENT_TYPES.info, [`Temporary rule ${rule.id} fired on ${nodeId}.${channel}=${value}${action ? "" : " (already at value)"}`]);
+  }
+}
+
+/**
  * Wire the Node automation hook (EFFECTS_DYNAMIC Stage 1). On any sensor channel change,
  * load the dynamic effect rules live (`trigger + arms`), evaluate them against current
  * node state + the clock, and apply each resulting set-action by actuating the target
@@ -40,7 +71,8 @@ export function wireAutomations(): void {
     // rule — it rides this hook because it fires on exactly the same sensor edges.
     onPresenceEdge(node);
 
-    const effects = EffectsDB.getAll();
+    // Standing rules only — a temporary (`once`) rule is a person's deferred request, handled below.
+    const effects = EffectsDB.getAll().filter((e) => !e.once);
 
     const actions = computeSetActions(
       effects,
@@ -56,7 +88,17 @@ export function wireAutomations(): void {
     // carries the same id back to it, so memory/Discovery can reconstruct the exact
     // chain (docs/PATTERN_LIFECYCLE.md §D6).
     applyEffectActions(actions, { nodeId: node.id, channel, correlationId: randomUUID() });
+    fireTemporaryRules(node.id, channel, value);
   };
+
+  // Temporary rules lapse unfired after their expiry and are deleted a day after firing/lapsing.
+  setInterval(() => {
+    try {
+      EffectsDB.sweepOnce(new Date());
+    } catch (e) {
+      log(EVENT_TYPES.error, [`temporary-rule sweep failed: ${(e as Error)?.message ?? e}`]);
+    }
+  }, 60_000).unref();
 
   // Coverage predicate (§4): true when an enabled rule's TRIGGER matches a sensor edge.
   // Node uses it to stamp the trigger `coveredByEffect:true` WITHOUT altering its true

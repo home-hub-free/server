@@ -124,7 +124,12 @@ export function parseDynamicEffect(raw: any, decode: (v: any) => any = (v) => v)
     },
   }));
 
-  return { trigger, arms, enabled: raw?.enabled !== false };
+  return {
+    trigger,
+    arms,
+    enabled: raw?.enabled !== false,
+    ...(raw?.once ? { once: true, expiresAt: raw?.expiresAt ? String(raw.expiresAt) : null } : {}),
+  };
 }
 
 function parseCondition(c: any, decode: (v: any) => any): Condition {
