@@ -66,6 +66,55 @@ The full route table is in [`../CLAUDE.md`](../CLAUDE.md) (HTTP API). In brief: 
 control, actor-gated); the `/devices-data-set` / `/sensors-data-set` / `/set-effect(s)` config
 mutations (auth-gated); and `/auth/*` for login + household management.
 
+### 3D printer (`src/routes/printer-routes.ts`)
+
+A printer node ([`printer-node`](https://github.com/home-hub-free/printer-node), a
+Raspberry Pi on the printer's USB port) declares to `/device-declare` as `printer` and
+reports its state to `/device-value-set`. The dashboard never talks to the node: it goes
+through the hub, which checks the login, forwards the call and logs who asked.
+
+| Method | Route | Auth | Purpose |
+|---|---|---|---|
+| GET | `/printer/:id/status` `files` `history` `sd-list` `power` | open | Passed through to the node |
+| POST | `/printer/:id/files?name=<name>` | login | Upload; the request body is the G-code (not JSON) |
+| DELETE | `/printer/:id/files/:name` | login | Delete a library file |
+| POST | `/printer/:id/print` `upload-sd` `sd-print` `power` `pause` `resume` `cancel` `clear-fault` | login | Arguments in the JSON body: `print {file}`, `upload-sd {file, name?, print?}`, `sd-print {file}`, `power {on, force?}` |
+
+The node's status and error bodies come back unchanged (404 no such file, 409 the printer
+cannot do that now, 504 the printer did not answer); a node that cannot be reached is 502.
+
+- **`PRINTER_NODE_TOKEN`** (in `.env`) must equal the node's `NODE_TOKEN`. The hub sends
+  it as `X-Node-Token`; without it a node that has a token refuses every change.
+- **`PRINTER_ANNOUNCE_LANG`**: `es` (default) or `en`. A report that says a print finished
+  or failed, or that a temperature fault tripped, is spoken through the assistant in the
+  printer's zone and emitted to the dashboard as the `printer-event` socket message.
+- `printer` is in `PRECISION_CATEGORIES`: the hub never pushes state at it. Only two of
+  its fields are channels (`printing`, `online`), so the ingestion seam gets an event when
+  a print starts or ends, not one per 10 s report, and those events are stamped
+  `coveredByEffect`.
+
+Not run against a real printer node yet (2026-11-27): the routes are covered by
+`printer-routes.spec.ts` and were driven once against a simulated node.
+
+### Sensor-node temperature calibration
+
+A sensor node measures how much its own board warms its temperature sensor and reports a
+corrected reading. The hub holds one setting and mirrors what the board reports; the
+method is in the firmware (`devices/sensor-node/README.md`, Temperature calibration).
+
+- **`POST /sensor-placed`** `{id}` (login): the dashboard's "Placed here". Stamps
+  `placedAt` (epoch s, persisted) on a `temp/humidity` sensor; 400 for any other kind. The
+  `/sensor-declare` response carries `placedAt` from then on, and a new value makes the
+  board restart its calibration at that spot.
+- **`/sensor-update`** may carry `acc` (the reading's ± in °C) and `cal` (the calibration
+  state) next to `value`. Both are kept in memory only and go out on `/get-sensors` and
+  the `sensor-update` socket message, with `cal.back_s` turned into `cal.backAt` (epoch ms).
+- **`/sensor-declare`** may carry `sleep` (seconds): the node is about to go silent, and
+  the 30 s offline sweep keeps it for 1.5 times that long. The next declare without
+  `sleep` clears it.
+
+No board has completed a calibration cycle against this code yet (2026-11-27).
+
 ## OTA & the device fleet
 
 The ESP firmware lives in its own repo (`devices/`, out of scope here). The hub serves
