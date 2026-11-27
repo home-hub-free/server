@@ -5,7 +5,7 @@ import { log, EVENT_TYPES } from '../logger';
 import { forecast, updateWeatherData } from './forecast.handler';
 import { readCalendars, ICalendarData, IEventData } from './google-calendar.handler';
 import { assistant, VAssistantDB } from '../v-assistant/v-assistant.class';
-import { nodes } from './node.handler';
+import { nodes, isStale } from './node.handler';
 
 export let dailyEvents: any = {
   sunrise: {},
@@ -21,12 +21,10 @@ setInterval(() => {
   if (process.env.LOCAL === 'true') return;
   
   let now = new Date();
-  // Drop any node we haven't heard from in 30s (devices + sensors share one registry now),
-  // unless it declared a sleep that hasn't run out (battery node, calibration off cycle).
+  // Drop any node we haven't heard from in 30s — or, for a battery board, in about
+  // two of its declared sleeps (devices + sensors share one registry now).
   for (let i = nodes.length - 1; i >= 0; i--) {
-    if (nodes[i].sleepUntil > now.getTime()) continue;
-    const offlineTime = now.getTime() - nodes[i].lastPing.getTime();
-    if (offlineTime > 30 * 1000) nodes.splice(i, 1);
+    if (isStale(nodes[i], now)) nodes.splice(i, 1);
   }
 }, 60 * 1000);
 

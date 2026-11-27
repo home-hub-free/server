@@ -185,6 +185,13 @@ export class Node {
   public value: any;
   public operationalRanges: string[];
   public lastPing: Date = new Date();
+  /** Battery boards only: how long the board sleeps between wakes (seconds), as
+   * it declares it. The offline sweep keeps the node for about two sleeps instead
+   * of 30 s (isStale). 0 = always on. Refreshed on every declare. */
+  public sleepS: number = 0;
+  /** Battery boards only: the cell's charge in % from its last declare; -1 = no
+   * battery reported. */
+  public battery: number = -1;
 
   private _timer: NodeJS.Timeout;
   private _graceTimer: NodeJS.Timeout;
@@ -677,6 +684,8 @@ export class Node {
       // `http://<ip>/play` for the target zone (docs/VOICE_SATELLITE.md §4).
       ...((this.category === "camera" || this.category === "voice-satellite") && this.ip ? { ip: this.ip } : {}),
       ...(this.fwVersion ? { fwVersion: this.fwVersion } : {}),
+      ...(this.sleepS > 0 ? { sleepS: this.sleepS } : {}),
+      ...(this.battery >= 0 ? { battery: this.battery } : {}),
       channelAware: this.channelAware ?? false,
     };
   }

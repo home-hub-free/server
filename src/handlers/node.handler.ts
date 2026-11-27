@@ -49,6 +49,31 @@ export function assignNodeIp(id: string, address: string): void {
   // a stream — it stays control-plane only.
 }
 
+/** How long a node may stay silent before the offline sweep drops it: 30 s for an
+ * always-on node (it re-declares every ~10 s); for a battery board that declared
+ * its sleep, two sleeps plus that margin, so one missed wake doesn't drop it. */
+export function silenceAllowanceMs(node: Node): number {
+  return 2 * Math.max(0, node.sleepS) * 1000 + 30 * 1000;
+}
+
+export function isStale(node: Node, now: Date): boolean {
+  // A declared silence that hasn't run out (sensor node in a calibration off cycle).
+  if (node.sleepUntil > now.getTime()) return false;
+  return now.getTime() - node.lastPing.getTime() > silenceAllowanceMs(node);
+}
+
+/** A sensor declare's battery-board fields (docs/plans/ESP32C3_FIRMWARE.md):
+ * `sleep` (seconds between wakes) and `battery` (%). A declare without them is an
+ * always-on node, so a board moved from battery to USB stops being kept long. */
+export function applySleepDeclare(node: Node, body: { sleep?: unknown; battery?: unknown }): void {
+  const sleep = Number(body.sleep);
+  node.sleepS = Number.isFinite(sleep) && sleep > 0 ? Math.min(sleep, 24 * 3600) : 0;
+  const battery = Number(body.battery);
+  if (body.battery !== undefined && Number.isFinite(battery)) {
+    node.battery = Math.max(0, Math.min(100, Math.round(battery)));
+  }
+}
+
 const SENSOR_CATEGORIES = new Set<NodeCategory>(["motion", "presence", "temp/humidity"]);
 
 /** A node is a "sensor" if it's a pure sensor category; everything else (incl. the
@@ -101,6 +126,8 @@ export function buildClientSensorData(node: Node) {
     ...(node.channelAware && node.channels?.length ? { channels: node.channels } : {}),
     ...(node.category === "presence" ? { ledOnActive: node.ledOnActive } : {}),
     ...node.climateCalFields(),
+    ...(node.sleepS > 0 ? { sleepS: node.sleepS } : {}),
+    ...(node.battery >= 0 ? { battery: node.battery } : {}),
   };
 }
 

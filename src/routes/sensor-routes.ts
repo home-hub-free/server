@@ -11,6 +11,7 @@ import {
   mergeNodeData,
   persistNode,
   applyDeclaredChannels,
+  applySleepDeclare,
 } from "../handlers/node.handler";
 import { requireAuth } from "../auth/middleware";
 
@@ -77,6 +78,7 @@ export function initSensorRoutes(app: Express) {
       // category, so a custom probe lands in /get-sensors (not as a dead device).
       node.isSensor = true;
       applyDeclaredChannels(node, channels);
+      applySleepDeclare(node, request.body);
       if (typeof unit === "string" && unit && !node.unit) node.unit = unit;
       nodes.push(node);
       assignNodeIp(id, request.ip);
@@ -89,6 +91,7 @@ export function initSensorRoutes(app: Express) {
         persistNode(node);
       }
       applyDeclaredChannels(node, channels);
+      applySleepDeclare(node, request.body);
       if (typeof unit === "string" && unit && !node.unit) node.unit = unit;
       assignNodeIp(id, request.ip);
     }

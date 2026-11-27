@@ -49,6 +49,55 @@ function fakeRes() {
 const printer = { id: "printer-1", name: "printer", ip: "192.168.1.50", zone: "taller", value: {} };
 const member = { id: "u1", username: "david", displayName: "David", prefs: {}, createdAt: "" };
 
+describe("/printer/:id/camera", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockedFind.mockImplementation((id: string) => (id === "printer-1" ? printer : undefined));
+    delete process.env.PRINTER_CAM_PORT;
+  });
+
+  function streamRes() {
+    const res: any = fakeRes();
+    res.headers = {};
+    res.setHeader = (k: string, v: string) => (res.headers[k] = v);
+    res.on = jest.fn();
+    res.end = jest.fn();
+    return res;
+  }
+
+  it("pipes the camera service's stream through, on port 8081 by default", async () => {
+    const pipe = jest.fn();
+    mockedAxios.request.mockResolvedValueOnce({
+      status: 200,
+      headers: { "content-type": "multipart/x-mixed-replace; boundary=frame" },
+      data: { pipe, on: jest.fn() },
+    } as any);
+    const res = streamRes();
+    await handlers["GET /printer/:id/camera/stream"]({ params: { id: "printer-1" } }, res);
+    expect(mockedAxios.request).toHaveBeenCalledWith(expect.objectContaining({
+      url: "http://192.168.1.50:8081/stream", responseType: "stream", timeout: 0,
+    }));
+    expect(res.headers["content-type"]).toBe("multipart/x-mixed-replace; boundary=frame");
+    expect(pipe).toHaveBeenCalledWith(res);
+  });
+
+  it("a snapshot goes to /snapshot on PRINTER_CAM_PORT; no camera service is 502", async () => {
+    process.env.PRINTER_CAM_PORT = "9000";
+    mockedAxios.request.mockRejectedValueOnce(new Error("ECONNREFUSED"));
+    const res = streamRes();
+    await handlers["GET /printer/:id/camera/snapshot"]({ params: { id: "printer-1" } }, res);
+    expect(mockedAxios.request).toHaveBeenCalledWith(expect.objectContaining({ url: "http://192.168.1.50:9000/snapshot" }));
+    expect(res.statusCode).toBe(502);
+  });
+
+  it("an unknown printer is 404", async () => {
+    const res = streamRes();
+    await handlers["GET /printer/:id/camera"]({ params: { id: "nope" } }, res);
+    expect(res.statusCode).toBe(404);
+    expect(mockedAxios.request).not.toHaveBeenCalled();
+  });
+});
+
 describe("/printer/:id proxy", () => {
   beforeEach(() => {
     jest.clearAllMocks();

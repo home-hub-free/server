@@ -6,60 +6,147 @@ import { log, EVENT_TYPES } from "../logger";
 
 /**
  * Pull-based OTA endpoint. Devices (via HomeHubDevice::checkForUpdate) call
- * GET /firmware/<category> with their current build in the x-ESP8266-version /
- * x-ESP32-version header. We answer 304 when they already run the published
- * build, otherwise stream the .bin with an x-MD5 header the ESP update client
- * verifies before flashing.
+ * GET /firmware/<category>?chip=<chip> with their current build in the
+ * x-ESP8266-version / x-ESP32-version header. We answer 304 when they already run
+ * the published build, otherwise stream the .bin with an x-MD5 header the ESP
+ * update client verifies before flashing.
  *
  * Store layout (populated by `./hub publish`):
- *   server/firmware/manifest.json        { "<category>": "<version>" }
- *   server/firmware/<category>/firmware.bin
+ *   server/firmware/manifest.json                  { "<category>@<chip>": "<version>", ... }
+ *   server/firmware/<category>/<chip>/firmware.bin one build per chip
+ *   server/firmware/<category>/firmware.bin        legacy pre-chip slot, manifest key "<category>"
  *
- * Category is the device's declared name with '/' sanitized to '-'
+ * One category can have units on several chips (an ESP8266 fleet and new ESP32-C3
+ * boards), so builds are kept per chip (docs/plans/ESP32C3_FIRMWARE.md). The
+ * requester's chip is `?chip=` (the core sends it since 2026-10-29); without it, an
+ * x-ESP8266-version header means esp8266 and anything else is an older ESP32-family
+ * core of unknown chip:
+ *  - known chip → that chip's build; an esp8266 with no per-chip build yet falls back
+ *    to the legacy slot (the legacy slots of ESP8266 categories hold ESP8266 builds);
+ *  - unknown → the category's one ESP32-family build if it has exactly one, else the
+ *    legacy slot. Never a C3 by construction: every C3 firmware sends `chip`.
+ * Whatever is picked must match the requester by its image header (see imageChip):
+ * an ESP32 rejects a foreign image itself, but an ESP8266 would flash it and need a
+ * USB reflash, so a mismatch is refused with 409 instead of served.
+ *
+ * Category is the device's firmware name with '/' sanitized to '-'
  * (e.g. "temp/humidity" -> "temp-humidity"), matching the firmware key.
  */
 
-const FIRMWARE_DIR = path.resolve("firmware");
-const MANIFEST = path.join(FIRMWARE_DIR, "manifest.json");
+function firmwareDir(): string {
+  return process.env.HUB_FIRMWARE_DIR || path.resolve("firmware");
+}
+
+function manifestPath(): string {
+  return path.join(firmwareDir(), "manifest.json");
+}
 
 export function ensureFirmwareStore() {
-  if (!fs.existsSync(FIRMWARE_DIR)) {
-    fs.mkdirSync(FIRMWARE_DIR, { recursive: true });
+  if (!fs.existsSync(firmwareDir())) {
+    fs.mkdirSync(firmwareDir(), { recursive: true });
   }
-  if (!fs.existsSync(MANIFEST)) {
-    fs.writeFileSync(MANIFEST, JSON.stringify({}, null, 2));
+  if (!fs.existsSync(manifestPath())) {
+    fs.writeFileSync(manifestPath(), JSON.stringify({}, null, 2));
   }
 }
 
 function readManifest(): Record<string, string> {
   try {
-    return JSON.parse(fs.readFileSync(MANIFEST, "utf8"));
+    return JSON.parse(fs.readFileSync(manifestPath(), "utf8"));
   } catch {
     return {};
   }
 }
 
+// ESP-IDF image header: magic 0xE9 at 0, wp_pin at 8 (esptool writes 0xEE), chip_id
+// (u16 LE) at 12. ESP8266 images have no such field.
+const IDF_CHIP_IDS: Record<number, string> = {
+  0: "esp32",
+  2: "esp32s2",
+  5: "esp32c3",
+  9: "esp32s3",
+  12: "esp32c2",
+  13: "esp32c6",
+  16: "esp32h2",
+};
+
+/** The chip an ESP32-family image is built for, or null for anything else (an
+ * ESP8266 image). An ESP32-family header with an unlisted chip id reads as
+ * "esp32-id<N>", so it matches no requester. */
+export function imageChip(bin: Buffer): string | null {
+  if (bin.length < 24 || bin[0] !== 0xe9 || bin[8] !== 0xee) return null;
+  const id = bin.readUInt16LE(12);
+  return IDF_CHIP_IDS[id] ?? `esp32-id${id}`;
+}
+
+interface Pick {
+  key: string; // manifest key
+  binPath: string;
+}
+
+function pickBuild(category: string, chip: string | null, manifest: Record<string, string>): Pick | null {
+  const dir = firmwareDir();
+  const perChip = (c: string): Pick => ({
+    key: `${category}@${c}`,
+    binPath: path.join(dir, category, c, "firmware.bin"),
+  });
+  const legacy: Pick = { key: category, binPath: path.join(dir, category, "firmware.bin") };
+  const published = (p: Pick) => !!manifest[p.key] && fs.existsSync(p.binPath);
+
+  if (chip) {
+    const own = perChip(chip);
+    if (published(own)) return own;
+    return chip === "esp8266" && published(legacy) ? legacy : null;
+  }
+  const esp32Family = Object.keys(manifest)
+    .filter((k) => k.startsWith(`${category}@esp32`))
+    .map((k) => perChip(k.slice(category.length + 1)))
+    .filter(published);
+  if (esp32Family.length === 1) return esp32Family[0];
+  return published(legacy) ? legacy : null;
+}
+
+/** Why this image must not go to this requester, or null when it may. */
+function chipMismatch(bin: Buffer, chip: string | null): string | null {
+  const built = imageChip(bin);
+  if (chip === "esp8266") return built ? `image is for ${built}` : null;
+  if (chip) return built === chip ? null : `image is for ${built ?? "esp8266"}`;
+  return built ? null : "image is for esp8266";
+}
+
 export function initFirmwareRoutes(app: Express) {
   app.get("/firmware/:category", (request: Request, response: Response) => {
     const category = request.params.category;
-    const published = readManifest()[category];
-    const binPath = path.join(FIRMWARE_DIR, category, "firmware.bin");
+    const rawChip = typeof request.query.chip === "string" ? request.query.chip.toLowerCase() : "";
+    if (rawChip && !/^[a-z0-9]+$/.test(rawChip)) {
+      return response.status(400).send("bad chip");
+    }
+    // Express lower-cases header names; ESP sends x-ESP8266-version / x-ESP32-version.
+    const esp8266Version = request.headers["x-esp8266-version"] as string | undefined;
+    const chip = rawChip || (esp8266Version !== undefined ? "esp8266" : null);
 
-    if (!published || !fs.existsSync(binPath)) {
+    const manifest = readManifest();
+    const pick = pickBuild(category, chip, manifest);
+    if (!pick) {
       return response.status(404).send("no firmware published for category");
     }
+    const published = manifest[pick.key];
 
-    // Express lower-cases header names; ESP sends x-ESP8266-version / x-ESP32-version.
-    const current =
-      (request.headers["x-esp8266-version"] as string) ||
-      (request.headers["x-esp32-version"] as string) ||
-      "";
+    const current = esp8266Version || (request.headers["x-esp32-version"] as string) || "";
 
     if (current && current === published) {
       return response.status(304).end();
     }
 
-    const bin = fs.readFileSync(binPath);
+    const bin = fs.readFileSync(pick.binPath);
+    const mismatch = chipMismatch(bin, chip);
+    if (mismatch) {
+      log(EVENT_TYPES.error, [
+        `OTA refused: ${pick.key} ${published} for a ${chip ?? "esp32-family"} requester (${mismatch})`,
+      ]);
+      return response.status(409).send(`firmware chip mismatch: ${mismatch}`);
+    }
+
     const md5 = crypto.createHash("md5").update(bin).digest("hex");
     // Delivery record: a device is pulling a new build (current -> published).
     log(EVENT_TYPES.info, [

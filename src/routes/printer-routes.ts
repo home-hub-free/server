@@ -47,6 +47,11 @@ function nodeUrl(node: PrinterNode): string {
   return `http://${node.ip}${port === 80 ? "" : `:${port}`}`;
 }
 
+function camPort(): number {
+  const port = Number(process.env.PRINTER_CAM_PORT);
+  return Number.isInteger(port) && port > 0 && port < 65536 ? port : 8081;
+}
+
 /** Resolve `:id` to a declared printer node, answering 404/503 itself otherwise. */
 function printerNode(request: Request, response: Response): PrinterNode | null {
   const node = findNode(request.params.id) as unknown as PrinterNode | undefined;
@@ -110,6 +115,42 @@ export function initPrinterRoutes(app: Express) {
       const node = printerNode(request, response);
       if (!node) return;
       await forward(node, response, "get", `/${path}`, { params: request.query as Record<string, unknown> });
+    });
+  }
+
+  // ── Camera (open, like every read) ────────────────────────────────────────
+  // The node's camera is a separate program on the same machine (printer-cam, port
+  // PRINTER_CAM_PORT, default 8081) so that it can never disturb a print. `camera`
+  // answers its health (502 = no camera service), `camera/snapshot` one JPEG, and
+  // `camera/stream` a live MJPEG stream piped through for as long as the viewer stays.
+  const camPaths: Record<string, string> = { camera: "/health", "camera/snapshot": "/snapshot", "camera/stream": "/stream" };
+  for (const [path, camPath] of Object.entries(camPaths)) {
+    app.get(`/printer/:id/${path}`, async (request, response) => {
+      const node = printerNode(request, response);
+      if (!node) return;
+      const live = camPath === "/stream";
+      const abort = new AbortController();
+      response.on("close", () => abort.abort());
+      try {
+        const r = await axios.request({
+          method: "get",
+          url: `http://${node.ip}:${camPort()}${camPath}`,
+          responseType: "stream",
+          timeout: live ? 0 : 20000,
+          signal: abort.signal,
+          validateStatus: () => true,
+        });
+        response.status(r.status);
+        for (const header of ["content-type", "content-length", "cache-control"]) {
+          if (r.headers?.[header]) response.setHeader(header, r.headers[header]);
+        }
+        // nginx (/api/) would otherwise buffer the stream into bursts.
+        if (live) response.setHeader("X-Accel-Buffering", "no");
+        r.data.on("error", () => response.end());
+        r.data.pipe(response);
+      } catch {
+        if (!response.headersSent) response.status(502).send({ error: "printer camera unreachable" });
+      }
     });
   }
 

@@ -18,7 +18,7 @@ jest.mock("../auth/middleware", () => ({
 }));
 
 import { initSensorRoutes } from "./sensor-routes";
-import { nodes, findNode, buildClientSensorData } from "../handlers/node.handler";
+import { nodes, findNode, buildClientSensorData, isStale } from "../handlers/node.handler";
 
 type Handler = (req: any, res: any) => any;
 const handlers: Record<string, Handler> = {};
@@ -150,5 +150,60 @@ describe("sensor-node climate calibration (placedAt, acc/cal, sleep)", () => {
     expect(findNode("c1")!.sleepUntil).toBeGreaterThanOrEqual(before + 1080 * 1500);
     declare({ id: "c1", name: "temp/humidity" });
     expect(findNode("c1")!.sleepUntil).toBe(0);
+  });
+});
+
+// docs/plans/ESP32C3_FIRMWARE.md — the ESP32-C3 sensor node.
+describe("one board, one hub sensor per reading", () => {
+  it("a sensor node's readings land as ordinary sensors on one IP", () => {
+    declare({ id: "a0b1c2d3e4f5-presence", name: "presence", version: "20261029.1" });
+    declare({ id: "a0b1c2d3e4f5-climate", name: "temp/humidity", version: "20261029.1" });
+    declare({ id: "a0b1c2d3e4f5-motion", name: "motion", version: "20261029.1" });
+
+    const presence = findNode("a0b1c2d3e4f5-presence")!;
+    const climate = findNode("a0b1c2d3e4f5-climate")!;
+    const motion = findNode("a0b1c2d3e4f5-motion")!;
+    expect([presence.category, climate.category, motion.category]).toEqual(["presence", "temp/humidity", "motion"]);
+    expect(new Set([presence.ip, climate.ip, motion.ip])).toEqual(new Set(["192.168.1.60"]));
+    // The presence one keeps every presence feature (here: the LED flag on its heartbeat).
+    expect(declare({ id: "a0b1c2d3e4f5-presence", name: "presence" }).body.ledOnActive).toBe(true);
+  });
+});
+
+describe("battery boards: declared sleep + battery", () => {
+  it("keeps a sleepy node for about two sleeps instead of 30 s, and takes its battery", () => {
+    declare({ id: "b1-climate", name: "temp/humidity", sleep: 600, battery: 87.4 });
+    const node = findNode("b1-climate")!;
+    expect(node.sleepS).toBe(600);
+    expect(buildClientSensorData(node)).toMatchObject({ sleepS: 600, battery: 87 });
+
+    const t0 = node.lastPing.getTime();
+    expect(isStale(node, new Date(t0 + 60_000))).toBe(false);
+    expect(isStale(node, new Date(t0 + 1_200_000))).toBe(false);
+    expect(isStale(node, new Date(t0 + 1_240_000))).toBe(true);
+  });
+
+  it("an always-on node still goes stale after 30 s; dropping `sleep` restores that", () => {
+    declare({ id: "m2", name: "motion" });
+    const node = findNode("m2")!;
+    const t0 = node.lastPing.getTime();
+    expect(isStale(node, new Date(t0 + 29_000))).toBe(false);
+    expect(isStale(node, new Date(t0 + 31_000))).toBe(true);
+
+    declare({ id: "m2", name: "motion", sleep: 600 });
+    expect(node.sleepS).toBe(600);
+    declare({ id: "m2", name: "motion" });
+    expect(node.sleepS).toBe(0);
+    expect("sleepS" in buildClientSensorData(node)).toBe(false);
+  });
+
+  it("ignores junk: negative or non-numeric sleep, out-of-range battery is clamped", () => {
+    declare({ id: "b2", name: "motion", sleep: "abc", battery: 140 });
+    const node = findNode("b2")!;
+    expect(node.sleepS).toBe(0);
+    expect(node.battery).toBe(100);
+    declare({ id: "b2", name: "motion", sleep: -5, battery: "x" });
+    expect(node.sleepS).toBe(0);
+    expect(node.battery).toBe(100); // a junk battery keeps the last good one
   });
 });
