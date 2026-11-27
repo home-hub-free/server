@@ -1,0 +1,238 @@
+/**
+ * 3D printer proxy — the AUTH + AUDIT boundary for a printer node.
+ *
+ * A printer node (`printer-node/` on a Raspberry Pi plugged into the printer's USB)
+ * declares itself like any device (`name: "printer"`), reports its state through
+ * `/device-value-set`, and serves its own HTTP API. That API can start heaters and
+ * motors, so the node only accepts changes that carry its shared token, and the
+ * DASHBOARD comes through here instead: `requireAuth` resolves the member (or admits
+ * the agent via HUB_SERVICE_TOKEN), the call is forwarded with the token, and a
+ * successful action is logged with who asked for it. Reads stay open, matching the
+ * house rule that GETs are unauthenticated.
+ *
+ * The node's status and error bodies are forwarded as-is: 404 no such file, 409 the
+ * printer cannot do that right now ({error}), 504 the printer did not answer. A node
+ * that cannot be reached maps to 502.
+ *
+ * It also turns the node's state reports into announcements: a print that finished
+ * or failed is spoken through the assistant and pushed to the dashboard
+ * (`printer-event`).
+ */
+import { Express, Request, Response } from "express";
+import axios, { Method } from "axios";
+import { requireAuth } from "../auth/middleware";
+import { findNode } from "../handlers/node.handler";
+import { io } from "../handlers/websockets.handler";
+import { log, EVENT_TYPES } from "../logger";
+
+export const PRINTER_CATEGORY = "printer";
+
+const TIMEOUT = 30000; // listing the printer's SD card can take 20 s
+
+/** The port each printer node's API listens on, from its declare (default 80, like
+ * the ESP fleet). Runtime only, refreshed on every declare heartbeat like `ip`. */
+const ports = new Map<string, number>();
+
+type PrinterNode = { id: string; name: string; ip: string | null; zone: string; value: any };
+
+/** Called from `/device-declare`: remember where a printer node's API listens. */
+export function capturePrinterDeclare(node: { id: string; name: string }, body: any): void {
+  if (node.name !== PRINTER_CATEGORY) return;
+  const port = Number(body?.port);
+  if (Number.isInteger(port) && port > 0 && port < 65536) ports.set(String(node.id), port);
+}
+
+function nodeUrl(node: PrinterNode): string {
+  const port = ports.get(String(node.id)) ?? 80;
+  return `http://${node.ip}${port === 80 ? "" : `:${port}`}`;
+}
+
+/** Resolve `:id` to a declared printer node, answering 404/503 itself otherwise. */
+function printerNode(request: Request, response: Response): PrinterNode | null {
+  const node = findNode(request.params.id) as unknown as PrinterNode | undefined;
+  if (!node || node.name !== PRINTER_CATEGORY) {
+    response.status(404).send({ error: "unknown printer" });
+    return null;
+  }
+  if (!node.ip) {
+    response.status(503).send({ error: "the printer node has not reported its address yet" });
+    return null;
+  }
+  return node;
+}
+
+type ForwardOptions = { params?: Record<string, unknown>; data?: unknown; headers?: Record<string, string> };
+
+/** Forward one call to the printer node, mirroring its status/body back. Returns the
+ * response body on 2xx (for the audit line), null otherwise. */
+async function forward(
+  node: PrinterNode,
+  response: Response,
+  method: Method,
+  path: string,
+  options: ForwardOptions = {},
+): Promise<any | null> {
+  // Read the token per call so a hub restart is not needed to pick it up in tests.
+  const token = process.env.PRINTER_NODE_TOKEN || "";
+  try {
+    const r = await axios.request({
+      method,
+      url: `${nodeUrl(node)}${path}`,
+      params: options.params,
+      data: options.data,
+      headers: { ...(token ? { "X-Node-Token": token } : {}), ...(options.headers || {}) },
+      timeout: TIMEOUT,
+      maxBodyLength: Infinity,
+      maxContentLength: Infinity,
+      validateStatus: () => true, // mirror everything, even 4xx/5xx
+    });
+    response.status(r.status).send(r.data);
+    return r.status >= 200 && r.status < 300 ? r.data : null;
+  } catch {
+    response.status(502).send({ error: "printer node unreachable" });
+    return null;
+  }
+}
+
+/** Who asked: a member session by name, otherwise the agent / scheduler. */
+function actor(request: Request): string {
+  return request.user ? request.user.displayName || request.user.username : "service";
+}
+
+function audit(node: PrinterNode, request: Request, action: string, detail = ""): void {
+  log(EVENT_TYPES.info, [`printer ${node.id}: ${action}${detail ? ` ${detail}` : ""} by ${actor(request)}`]);
+}
+
+export function initPrinterRoutes(app: Express) {
+  // ── Reads (open) ──────────────────────────────────────────────────────────
+  for (const path of ["status", "files", "history", "sd-list", "power"]) {
+    app.get(`/printer/:id/${path}`, async (request, response) => {
+      const node = printerNode(request, response);
+      if (!node) return;
+      await forward(node, response, "get", `/${path}`, { params: request.query as Record<string, unknown> });
+    });
+  }
+
+  // ── G-code library ────────────────────────────────────────────────────────
+  // Upload: the request body is the G-code itself (any content type but JSON, which
+  // the global body parser would swallow); it is streamed straight to the node.
+  app.post("/printer/:id/files", requireAuth, async (request, response) => {
+    const node = printerNode(request, response);
+    if (!node) return;
+    const name = String(request.query.name || "");
+    if (!name) {
+      response.status(400).send({ error: "name is required" });
+      return;
+    }
+    const headers: Record<string, string> = { "Content-Type": "application/octet-stream" };
+    if (request.headers["content-length"]) headers["Content-Length"] = String(request.headers["content-length"]);
+    const saved = await forward(node, response, "post", "/files", { params: { name }, data: request, headers });
+    if (saved) audit(node, request, "uploaded", saved.name);
+  });
+
+  app.delete("/printer/:id/files/:name", requireAuth, async (request, response) => {
+    const node = printerNode(request, response);
+    if (!node) return;
+    const done = await forward(node, response, "delete", `/files/${encodeURIComponent(request.params.name)}`);
+    if (done) audit(node, request, "deleted", request.params.name);
+  });
+
+  // ── Actions ───────────────────────────────────────────────────────────────
+  // Each takes its arguments in the JSON body and passes them on as the node's
+  // query parameters: print {file} · upload-sd {file, name?, print?} · sd-print
+  // {file} · power {on, force?} · pause / resume / cancel / clear-fault {}.
+  const actions: Record<string, string[]> = {
+    print: ["file"],
+    "upload-sd": ["file", "name", "print"],
+    "sd-print": ["file"],
+    power: ["on", "force"],
+    pause: [],
+    resume: [],
+    cancel: [],
+    "clear-fault": [],
+  };
+  for (const [action, fields] of Object.entries(actions)) {
+    app.post(`/printer/:id/${action}`, requireAuth, async (request, response) => {
+      const node = printerNode(request, response);
+      if (!node) return;
+      const params: Record<string, unknown> = {};
+      for (const field of fields) {
+        const value = request.body?.[field];
+        if (value === undefined || value === null || value === "") continue;
+        params[field] = typeof value === "boolean" ? (value ? "1" : "0") : String(value);
+      }
+      const done = await forward(node, response, "post", `/${action}`, { params });
+      if (done) audit(node, request, action, Object.values(params).join(" "));
+    });
+  }
+}
+
+// ── Announcements ───────────────────────────────────────────────────────────
+
+type PrinterEvent = { kind: "finished" | "failed" | "fault"; text: string };
+
+const RUNNING = new Set(["printing", "heating", "paused"]);
+
+const LINES = {
+  es: {
+    finished: (file: string) => (file ? `La impresión de ${file} terminó.` : "La impresión terminó."),
+    failed: (file: string) => (file ? `La impresión de ${file} falló.` : "La impresión falló."),
+    fault: () => "Alerta: falla de temperatura en la impresora. Se detuvo.",
+  },
+  en: {
+    finished: (file: string) => (file ? `The print of ${file} is finished.` : "The print is finished."),
+    failed: (file: string) => (file ? `The print of ${file} failed.` : "The print failed."),
+    fault: () => "Warning: temperature fault on the printer. It was stopped.",
+  },
+};
+
+/** A file name the way a person would say it: no extension, no separators. */
+function spokenName(file: unknown): string {
+  return String(file || "")
+    .replace(/\.(gcode|gco|g)$/i, "")
+    .replace(/[_-]+/g, " ")
+    .trim();
+}
+
+/**
+ * Decide what, if anything, a printer's new report is worth telling people.
+ * Pure: `previous` is the node's value before the report, `current` after.
+ */
+export function printerEvent(previous: any, current: any, lang: string = process.env.PRINTER_ANNOUNCE_LANG || "es"): PrinterEvent | null {
+  const lines = lang === "en" ? LINES.en : LINES.es;
+  const isFault = (v: any) => typeof v?.error === "string" && v.error.startsWith("temperature fault");
+  if (isFault(current) && !isFault(previous)) return { kind: "fault", text: lines.fault() };
+
+  const before = previous?.state;
+  const now = current?.state;
+  if (!now || before === now) return null;
+  const file = spokenName(current?.file || previous?.file);
+  if (RUNNING.has(before) && now === "done") return { kind: "finished", text: lines.finished(file) };
+  if (RUNNING.has(before) && now === "error") return { kind: "failed", text: lines.failed(file) };
+  // A print from the printer's own SD card just stops reporting as one.
+  if (before === "sd-printing" && (now === "idle" || now === "done")) return { kind: "finished", text: lines.finished("") };
+  return null;
+}
+
+function defaultAnnounce(text: string, zone?: string | null): void {
+  // Lazy import: pulling the assistant singleton at module load would drag in play-sound/Polly.
+  const { assistant } = require("../v-assistant/v-assistant.class");
+  assistant.say(text, false, zone || undefined).catch(() => {});
+}
+
+let announce = defaultAnnounce;
+
+/** Test seam: swap the speech sink. */
+export function __setPrinterAnnounce(fn: typeof defaultAnnounce | null): void {
+  announce = fn || defaultAnnounce;
+}
+
+/** Called from `/device-value-set` with the node's value before the report was merged. */
+export function notePrinterReport(node: { id: string; name: string; zone: string; value: any }, previous: any): void {
+  if (node.name !== PRINTER_CATEGORY) return;
+  const event = printerEvent(previous, node.value);
+  if (!event) return;
+  log(EVENT_TYPES.info, [`printer ${node.id}: ${event.kind}`]);
+  io?.emit("printer-event", { id: node.id, kind: event.kind, text: event.text, file: node.value?.file || "" });
+  announce(event.text, node.zone);
+}

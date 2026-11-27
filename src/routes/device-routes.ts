@@ -22,6 +22,7 @@ import { NodeBlinds, captureStreamDeclare } from "../classes/node.class";
 import { requireAuth, requireActor } from "../auth/middleware";
 import { log, EVENT_TYPES } from "../logger";
 import { decideWritePolicy } from "./device-write-policy";
+import { capturePrinterDeclare, notePrinterReport } from "./printer-routes";
 
 // Categories a blanket "apaga todas las luces" / "apaga todo en la sala" may sweep. Deliberately the
 // switchable + dimmable + positional actuators only: the cooler is excluded (it has its own
@@ -70,6 +71,8 @@ export function initDeviceRoutes(app: Express) {
     // declare heartbeat — the roster carries it so the box-side vision-service can
     // build the stream URL. The hub never opens the stream itself.
     captureStreamDeclare(node, { stream, fw_version });
+    // A printer node also says which port its API listens on (printer-routes.ts).
+    capturePrinterDeclare(node, request.body);
 
     // Stage-3 shim: adopt self-described channels (or keep the synthesized schema).
     applyDeclaredChannels(node, channels);
@@ -306,11 +309,14 @@ export function initDeviceRoutes(app: Express) {
     const node = findNode(id);
     if (!node) return response.send(false);
 
+    const before = node.value;
     if (Array.isArray(channels)) {
       mergeChannelReadings(node, channels);
     } else {
       mergeNodeValue(node, value);
     }
+    // A printer's report may be news worth announcing (print finished / failed).
+    notePrinterReport(node, before);
 
     // Cooler closed-loop: apply any fan/water change the new temps warrant.
     const updates = coolerControl(node);

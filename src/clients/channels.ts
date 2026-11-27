@@ -140,6 +140,16 @@ export function channelSchema(category: string | undefined): ChannelSpec[] | nul
         { key: "relay", role: "actuator", kind: "boolean", writable: true },
       ];
 
+    // 3D printer node (printer-node/, routes/printer-routes.ts). Its value blob is a
+    // stream of telemetry (temperatures, progress, elapsed time) reported every 10 s;
+    // only these two booleans are channels, so the ingestion seam emits when a print
+    // starts or ends and when the printer comes or goes — not on every report.
+    case "printer":
+      return [
+        { key: "printing", role: "sensor", kind: "boolean", writable: false },
+        { key: "online", role: "sensor", kind: "boolean", writable: false },
+      ];
+
     case "temp/humidity":
       return [
         { key: "temperature", role: "sensor", kind: "number", unit: "C", writable: false },

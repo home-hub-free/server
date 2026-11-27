@@ -35,6 +35,7 @@ import { initTimerRoutes } from "./routes/timer-routes";
 import { initAgendaRoutes } from "./routes/agenda-routes";
 import { initAssistantChatRoutes } from "./routes/assistant-chat-routes";
 import { initCameraRoutes } from "./routes/camera-routes";
+import { initPrinterRoutes } from "./routes/printer-routes";
 import { initTimers } from "./timers/scheduler";
 import { initBriefing } from "./briefing/driver";
 import { Bonjour } from "bonjour-service";
@@ -104,6 +105,8 @@ initPlacesRoutes(app);
 initZonesRoutes(app);
 // Auth + audit boundary for camera PTZ/imaging control (vision-service ONVIF seam).
 initCameraRoutes(app);
+// Auth + audit boundary for the 3D printer node (printer-node on a Pi).
+initPrinterRoutes(app);
 ensureFirmwareStore();
 initFirmwareRoutes(app);
 initDeviceLogRoutes(app);

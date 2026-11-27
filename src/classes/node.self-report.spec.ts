@@ -22,6 +22,10 @@ describe("device self-report ingestion meta", () => {
     expect(deviceSelfReportMeta("blinds")).toEqual({});
   });
 
+  it("stamps the printer's reports too: the hub announces its prints itself", () => {
+    expect(deviceSelfReportMeta("printer")).toEqual({ coveredByEffect: true });
+  });
+
   it("treats every closed-loop category consistently", () => {
     for (const c of CLOSED_LOOP_CATEGORIES) {
       expect(deviceSelfReportMeta(c)).toEqual({ coveredByEffect: true });

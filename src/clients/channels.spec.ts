@@ -53,6 +53,20 @@ describe("channel projection (Stage 1 data-contract redesign)", () => {
       expect(channels.every((c) => c.value === false || c.value === 0)).toBe(true);
     });
 
+    it("projects a printer to two boolean sensors, ignoring its telemetry", () => {
+      const ch = deviceToChannels({
+        id: "p1",
+        deviceCategory: "printer",
+        value: { state: "printing", printing: true, online: true, progress: 41.5, nozzle: 200.3, bed: 50 },
+      });
+      expect(ch.map((c) => [c.key, c.kind, c.value])).toEqual([
+        ["printing", "boolean", true],
+        ["online", "boolean", true],
+      ]);
+      const idle = deviceToChannels({ id: "p1", deviceCategory: "printer", value: { state: "offline", online: false, progress: 0 } });
+      expect(idle.map((c) => c.value)).toEqual([false, false]);
+    });
+
     it("falls back to one generic channel for unknown categories", () => {
       expect(deviceToChannels({ id: "x", value: 7, deviceCategory: "future-thing" })).toEqual([
         { key: "value", role: "actuator", kind: "number", writable: true, value: 7 },

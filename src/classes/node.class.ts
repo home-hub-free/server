@@ -51,13 +51,16 @@ export type NodeCategory =
   | "presence"
   | "presence-relay"
   | "temp/humidity"
-  | "voice-satellite";
+  | "voice-satellite"
+  | "printer";
 
 /** Categories that own their own value — the hub never pushes on first ping.
  * `voice-satellite` is an audio I/O endpoint, not an actuator: it declares as a
  * device so the hub keeps its IP + zone for playback routing, but `/set` is a
- * firmware no-op and the hub must never push state at it. */
-export const PRECISION_CATEGORIES: NodeCategory[] = ["blinds", "camera", "voice-satellite"];
+ * firmware no-op and the hub must never push state at it.
+ * `printer` (printer-node, routes/printer-routes.ts) owns its state the same way: a
+ * value pushed back at it after a restart must never start or stop a print. */
+export const PRECISION_CATEGORIES: NodeCategory[] = ["blinds", "camera", "voice-satellite", "printer"];
 
 /** Categories whose value is governed by a hub-side closed loop — the evap-cooler's
  * `coolerControl` decides fan/water from its own drifting temps. A closed-loop device is
@@ -69,13 +72,21 @@ export const PRECISION_CATEGORIES: NodeCategory[] = ["blinds", "camera", "voice-
  * noise. See `deviceSelfReportMeta`. */
 export const CLOSED_LOOP_CATEGORIES: NodeCategory[] = ["evap-cooler"];
 
+/** Categories whose state changes the hub already tells people about itself — the printer's
+ * "print finished / failed" is announced by routes/printer-routes.ts. Their reports are stamped
+ * `coveredByEffect` like a closed-loop device's, so the reactive agent does not announce the
+ * same thing a second time; memory still gets the events. */
+export const SELF_ANNOUNCED_CATEGORIES: NodeCategory[] = ["printer"];
+
 /** The ingestion meta a device's OWN state report (`POST /device-value-set`) should carry.
  * A closed-loop device's report is part of a chain the reactive agent must stay blind to, so
  * stamp it `coveredByEffect` — the reaction plane drops it while memory keeps the honest
  * `source:"device"` reading for pattern mining (docs/PATTERN_LIFECYCLE.md §D2). Every other
  * device reports nothing special (an unflagged `device` event the agent may wake on). */
 export function deviceSelfReportMeta(category: NodeCategory): EventMeta {
-  return CLOSED_LOOP_CATEGORIES.includes(category) ? { coveredByEffect: true } : {};
+  return CLOSED_LOOP_CATEGORIES.includes(category) || SELF_ANNOUNCED_CATEGORIES.includes(category)
+    ? { coveredByEffect: true }
+    : {};
 }
 
 const TIME_TO_INACTIVE = 1000 * 10;
@@ -186,6 +197,8 @@ export class Node {
     // Display defaults only — the device owns these (precision) and reports its
     // NVS-persisted truth via /device-value-set right after boot.
     if (this.category === "voice-satellite") return { volume: 55, mic: true, eco: true };
+    // Display default only — the printer node reports its real state within seconds.
+    if (this.category === "printer") return { state: "offline", online: false, progress: 0 };
     if (this.category === "temp/humidity") return "";
     if (this.type === "boolean") return false;
     return 0;
