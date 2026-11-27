@@ -86,3 +86,69 @@ describe("ledOnActive plumbing", () => {
     expect(res.body.ledOnActive).toBe(false);
   });
 });
+
+describe("sensor-node climate calibration (placedAt, acc/cal, sleep)", () => {
+  function update(body: any) {
+    const res = fakeRes();
+    handlers["POST /sensor-update"]({ body }, res);
+    return res;
+  }
+
+  it("no placedAt in the declare response until 'Placed here' is pressed", () => {
+    const res = declare({ id: "c1", name: "temp/humidity" });
+    expect("placedAt" in res.body).toBe(false);
+  });
+
+  it("'Placed here' stamps placedAt, the declare response carries it, a re-press moves it on", () => {
+    declare({ id: "c1", name: "temp/humidity" });
+    const placed = fakeRes();
+    handlers["POST /sensor-placed"]({ body: { id: "c1" } }, placed);
+    expect(placed.body.ok).toBe(true);
+    const first = placed.body.placedAt;
+    expect(declare({ id: "c1", name: "temp/humidity" }).body.placedAt).toBe(first);
+
+    const again = fakeRes();
+    handlers["POST /sensor-placed"]({ body: { id: "c1" } }, again);
+    expect(again.body.placedAt).toBeGreaterThan(first);
+    expect(findNode("c1")!.toClientData()).toMatchObject({ placedAt: again.body.placedAt });
+  });
+
+  it("'Placed here' refuses a non-temperature sensor", () => {
+    declare({ id: "m1", name: "motion" });
+    const res = fakeRes();
+    handlers["POST /sensor-placed"]({ body: { id: "m1" } }, res);
+    expect(res.statusCode).toBe(400);
+  });
+
+  it("acc/cal ride on /sensor-update; the value stays the plain 't:h' string", () => {
+    declare({ id: "c1", name: "temp/humidity" });
+    update({ id: "c1", value: "22.4:48.0", acc: 0.3, cal: { state: "measuring", n: 1, of: 3, offset: 5.8 } });
+    const node = findNode("c1")!;
+    expect(node.value).toBe("22.4:48.0");
+    expect(buildClientSensorData(node)).toMatchObject({
+      value: "22.4:48.0",
+      acc: 0.3,
+      cal: { state: "measuring", n: 1, of: 3, offset: 5.8 },
+    });
+    // runtime only: never persisted
+    expect("acc" in node.toClientData()).toBe(false);
+    expect("cal" in node.toClientData()).toBe(false);
+  });
+
+  it("an off cycle's back_s becomes a hub-side backAt", () => {
+    declare({ id: "c1", name: "temp/humidity" });
+    const before = Date.now();
+    update({ id: "c1", value: "22.4:48.0", acc: 1, cal: { state: "off", back_s: 900 } });
+    const cal = findNode("c1")!.cal!;
+    expect(cal.backAt).toBeGreaterThanOrEqual(before + 900_000);
+    expect("back_s" in cal).toBe(false);
+  });
+
+  it("a declared sleep keeps the node 1.5x as long; the next plain declare clears it", () => {
+    const before = Date.now();
+    declare({ id: "c1", name: "temp/humidity", sleep: 1080 });
+    expect(findNode("c1")!.sleepUntil).toBeGreaterThanOrEqual(before + 1080 * 1500);
+    declare({ id: "c1", name: "temp/humidity" });
+    expect(findNode("c1")!.sleepUntil).toBe(0);
+  });
+});

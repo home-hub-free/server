@@ -63,7 +63,7 @@ export function initSensorRoutes(app: Express) {
 
   // A sensor connected / is pinging (every ~10s).
   app.post("/sensor-declare", (request, response) => {
-    const { id, name, value, channels, unit } = request.body;
+    const { id, name, value, channels, unit, sleep } = request.body;
     let node = findNode(id);
 
     if (!node) {
@@ -97,6 +97,11 @@ export function initSensorRoutes(app: Express) {
     // within one heartbeat. No-op when already in sync. Inert for firmware that
     // doesn't yet include `value` in its declare body.
     if (value !== undefined) node.reconcile(value);
+    // A node about to go silent (battery node between wakes, sensor node in a
+    // calibration off cycle) says for how long: keep it 1.5x that before the
+    // offline sweep drops it. A declare without it means it is awake again.
+    const sleepS = Number(sleep);
+    node.sleepUntil = Number.isFinite(sleepS) && sleepS > 0 ? Date.now() + sleepS * 1500 : 0;
     // Mirror /device-declare: return the hub-owned config the device ADOPTS at
     // runtime — the zone, and for presence sensors the activity-LED flag
     // (dashboard Settings is the truth; one firmware artifact serves the whole
@@ -106,14 +111,20 @@ export function initSensorRoutes(app: Express) {
       ok: true,
       zone: node.zone || null,
       ...(node.category === "presence" ? { ledOnActive: node.ledOnActive !== false } : {}),
+      // "Placed here" (dashboard): a new value (re)starts the sensor node's
+      // on-site temperature calibration. Absent until first pressed.
+      ...(node.category === "temp/humidity" && node.placedAt ? { placedAt: node.placedAt } : {}),
     });
   });
 
   // A sensor reported a new value.
   app.post("/sensor-update", (request, response) => {
-    const { id, value } = request.body;
+    const { id, value, acc, cal } = request.body;
     const node = findNode(id);
     if (node && value !== undefined) {
+      // A sensor node's climate reading carries its ± and calibration state;
+      // adopted before report() so the sensor-update emit includes them.
+      if (acc !== undefined || cal !== undefined) node.setClimateCal(acc, cal);
       node.report(value);
       response.send(true);
     } else {
@@ -166,6 +177,23 @@ export function initSensorRoutes(app: Express) {
       console.error(`Failed to calibrate sensor ${request.body.id} at ${node.ip}:`, err.message);
       response.status(500).send({ error: "Failed to reach device" });
     }
+  });
+
+  // "Placed here": the climate sensor is now at its permanent spot. Stamps
+  // placedAt (epoch s), which the sensor node adopts from its next declare
+  // response (within ~10 s) and restarts its self-heating calibration there.
+  // Pressing it again after a move restarts it again.
+  app.post("/sensor-placed", requireAuth, (request, response) => {
+    const node = findNode(request.body.id);
+    if (!node || node.category !== "temp/humidity") {
+      return response.status(400).send({ error: "Not a temperature sensor" });
+    }
+    // Strictly increasing, even for two presses within the same second.
+    node.placedAt = Math.max(Math.floor(Date.now() / 1000), node.placedAt + 1);
+    node.cal = { ...(node.cal ?? {}), state: "waiting", n: 0, placed_at: node.placedAt };
+    persistNode(node);
+    io.emit("sensor-update", buildClientSensorData(node));
+    response.send({ ok: true, placedAt: node.placedAt });
   });
 
   // Toggle a presence sensor's radar debug (engineering) mode. The device

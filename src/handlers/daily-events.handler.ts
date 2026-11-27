@@ -21,8 +21,10 @@ setInterval(() => {
   if (process.env.LOCAL === 'true') return;
   
   let now = new Date();
-  // Drop any node we haven't heard from in 30s (devices + sensors share one registry now).
+  // Drop any node we haven't heard from in 30s (devices + sensors share one registry now),
+  // unless it declared a sleep that hasn't run out (battery node, calibration off cycle).
   for (let i = nodes.length - 1; i >= 0; i--) {
+    if (nodes[i].sleepUntil > now.getTime()) continue;
     const offlineTime = now.getTime() - nodes[i].lastPing.getTime();
     if (offlineTime > 30 * 1000) nodes.splice(i, 1);
   }

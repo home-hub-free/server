@@ -100,6 +100,7 @@ export function buildClientSensorData(node: Node) {
     // render a reading it has no hard-coded chip for (kind/unit per channel).
     ...(node.channelAware && node.channels?.length ? { channels: node.channels } : {}),
     ...(node.category === "presence" ? { ledOnActive: node.ledOnActive } : {}),
+    ...node.climateCalFields(),
   };
 }
 

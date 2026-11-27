@@ -2,6 +2,7 @@ import { Express, Request, Response } from "express";
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
+import { log, EVENT_TYPES } from "../logger";
 
 /**
  * Pull-based OTA endpoint. Devices (via HomeHubDevice::checkForUpdate) call
@@ -60,6 +61,11 @@ export function initFirmwareRoutes(app: Express) {
 
     const bin = fs.readFileSync(binPath);
     const md5 = crypto.createHash("md5").update(bin).digest("hex");
+    // Delivery record: a device is pulling a new build (current -> published).
+    log(EVENT_TYPES.info, [
+      `OTA: serving ${category} v${published} (${bin.length} bytes) to ${request.ip}` +
+        (current ? ` [was v${current}]` : ""),
+    ]);
     response.setHeader("Content-Type", "application/octet-stream");
     response.setHeader("Content-Length", bin.length);
     response.setHeader(

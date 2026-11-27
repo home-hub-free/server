@@ -40,6 +40,20 @@ import { scheduleVolumeAnnounce } from "../automation/volume-announce";
  *    sensor change (wired to computeSetActions + the registry).
  */
 
+/** A sensor node's self-heating calibration state, as the device reports it
+ * (devices/sensor-node/src/thermal.cpp reportFields). */
+export interface ClimateCal {
+  /** none (battery node) | uncalibrated | waiting | off | measuring | done | failed */
+  state: string;
+  n?: number;          // cycles accepted
+  of?: number;         // cycles wanted
+  offset?: number;     // self-heating subtracted when settled, °C
+  warming?: boolean;   // still warming up after a boot or an off cycle
+  why?: string;        // waiting on: settling
+  placed_at?: number;  // the placedAt it calibrates for
+  backAt?: number;     // off cycle: when it should be back (epoch ms, hub-side)
+}
+
 export type NodeCategory =
   | "light"
   | "door"
@@ -147,6 +161,20 @@ export class Node {
    * adopts it from each declare response — and toggled in the sensor edit
    * overlay. Default ON; switched off once placement/range are dialed in. */
   public ledOnActive: boolean = true;
+  /** temp/humidity only: when the dashboard's "Placed here" was last pressed
+   * (epoch s, 0 = never). Hub-owned like `zone`: the sensor node adopts it from
+   * each declare response and (re)starts its on-site self-heating calibration at
+   * a new value (devices/sensor-node/src/thermal.h). Persisted. */
+  public placedAt: number = 0;
+  /** temp/humidity, runtime only (the device re-reports both with every reading):
+   * the reading's ± in °C and the board's calibration state as it last reported
+   * them (`cal.backAt`, epoch ms, is the hub's estimate of when an off cycle ends). */
+  public climateAcc: number | null = null;
+  public cal: ClimateCal | null = null;
+  /** Runtime: the node declared it will be silent (`sleep`, seconds: a battery
+   * node between wakes, a sensor node in a calibration off cycle), so the offline
+   * sweep keeps it until this time (epoch ms) instead of dropping it after 30 s. */
+  public sleepUntil: number = 0;
   public channelAware: boolean = false;
   public channels: ChannelSpec[] = [];
   /** Declared through `/sensor-declare` — the split endpoints (`/get-sensors` vs
@@ -570,7 +598,7 @@ export class Node {
 
   private updateValueSensor(value: any, sensorChannels: ChannelSpec[], source: IngestionSource) {
     this.value = value;
-    io.emit("sensor-update", { id: this.id, value: this.value });
+    io.emit("sensor-update", { id: this.id, value: this.value, ...this.climateCalFields() });
     // A reading can carry several channels (e.g. temperature + humidity from one "t:h"
     // report). They share ONE ingestion emit, so the emit is flagged coveredByEffect if
     // ANY channel is covered. The `source` stays truthful regardless. (Edge case: a
@@ -583,6 +611,29 @@ export class Node {
     emitSensorEvent(this.asSensorLike(), source, covered ? { coveredByEffect: true } : {});
     // Re-evaluate every sensor channel this reading carries.
     present.forEach((c) => Node.automations(this, c.key, c.value));
+  }
+
+  /** Adopt the ± and calibration state a sensor node sends with a climate reading
+   * (`acc`, `cal` on /sensor-update). Absent fields leave what we have. */
+  setClimateCal(acc: unknown, cal: unknown) {
+    if (typeof acc === "number" && Number.isFinite(acc)) this.climateAcc = acc;
+    if (cal && typeof cal === "object") {
+      const c = { ...(cal as ClimateCal) };
+      const backS = Number((cal as any).back_s);
+      if (Number.isFinite(backS) && backS > 0) c.backAt = Date.now() + backS * 1000;
+      delete (c as any).back_s;
+      this.cal = c;
+    }
+  }
+
+  /** The climate ± / calibration fields for client payloads (empty for other sensors). */
+  climateCalFields() {
+    if (this.category !== "temp/humidity") return {};
+    return {
+      ...(this.climateAcc !== null ? { acc: this.climateAcc } : {}),
+      ...(this.cal ? { cal: this.cal } : {}),
+      ...(this.placedAt ? { placedAt: this.placedAt } : {}),
+    };
   }
 
   // ── Persistence / serialization ────────────────────────────────────────────
@@ -614,6 +665,7 @@ export class Node {
       ...(this.zone ? { zone: this.zone } : {}),
       ...(this.unit ? { unit: this.unit } : {}),
       ...(this.category === "presence" ? { ledOnActive: this.ledOnActive } : {}),
+      ...(this.category === "temp/humidity" && this.placedAt ? { placedAt: this.placedAt } : {}),
       ...(this.channels?.length ? { channels: this.channels } : {}),
       ...(this.isSensor ? { isSensor: true } : {}),
       ...(this.stream ? { stream: this.stream } : {}),
