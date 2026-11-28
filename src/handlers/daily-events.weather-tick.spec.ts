@@ -14,10 +14,9 @@ jest.mock("./forecast.handler", () => ({
   forecast: { hourlyTemperatures: [] },
   updateWeatherData: () => weatherImpl(),
 }));
-jest.mock("./google-calendar.handler", () => ({ readCalendars: () => Promise.resolve([]) }));
 jest.mock("./node.handler", () => ({ nodes: [] }));
 jest.mock("../v-assistant/v-assistant.class", () => ({
-  assistant: { tempDifferenceAnnouncements: {}, autoForecasted: {}, say: () => Promise.resolve(false) },
+  assistant: { tempDifferenceAnnouncements: {}, say: () => Promise.resolve(false) },
   VAssistantDB: { get: () => undefined },
 }));
 jest.mock("../logger", () => ({

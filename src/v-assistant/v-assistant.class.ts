@@ -1,10 +1,6 @@
-import { getDayTimeWord, IForecastData, updateWeatherData } from '../handlers/forecast.handler';
-import { Greets, Reminders, SentenceConnectors, SentenceEnders } from './greets';
 import fs from 'fs';
-import { IEventData } from '../handlers/google-calendar.handler';
 import { ConfigRepo } from '../db/config.repo';
 import { nodes } from '../handlers/node.handler';
-import { exec } from 'child_process';
 import { synthesizeToFile } from '../clients/tts';
 const player = require('play-sound')({});
 const speechPath = './src/sounds/speech/say.wav';
@@ -29,20 +25,10 @@ class VAssistant {
     outsideCoolerThanInside: false,
   }
 
-  public autoForecasted = {
-    morning: false,
-    afternoon: false,
-    evening: false
-  };
-
   public latestSpeeches = [];
-  public lastAutoForecast: number = 0;
-  public screenSensors = [];
 
   private speechQueue: ISpeechPromise[] = [];
   private allowedSpeakTimeRanges = [];
-  private screenTimeout = null;
-  private screenTimeOn = 1000 * 60 * 5;
   /**
    * 
    * @param allowedSpeakTimeRange Time range where the v-assistant is not allowed to give speecj
@@ -51,12 +37,6 @@ class VAssistant {
    */
   constructor(allowedSpeakTimeRanges?: string[]) {
     this.allowedSpeakTimeRanges = allowedSpeakTimeRanges;
-    const screenData = VAssistantDB.get("screenData");
-    if (screenData && screenData.motionSensors) {
-      this.screenSensors = screenData.motionSensors;
-    } else {
-      exec('vcgencmd display_power 1');
-    }
   }
 
   /**
@@ -121,23 +101,6 @@ class VAssistant {
       .catch(() => false);
   }
 
-  sayWeatherForecast(autoTriggered?: boolean) {
-    let dayTimeWord = getDayTimeWord();
-    if (autoTriggered) {
-      this.autoForecasted[dayTimeWord] = true;
-    }
-    return updateWeatherData().then((data) => {
-      let sentence = this.buildForecastSentence(data.forecast);
-      this.say(sentence);
-      return sentence;
-    });
-  }
-
-  sayCalendarEvent(calendarName: string, eventData: IEventData) {
-    let sentence = this.buildCalendarEventSentence(calendarName, eventData);
-    this.say(sentence);
-  }
-
   toggleCoolingDevices(value: boolean) {
     let toggledDevices = 0;
     let coolingDevices = nodes.filter((node) => node.category === 'evap-cooler');
@@ -151,17 +114,6 @@ class VAssistant {
     if (toggledDevices) {
       this.say('turned cooling devices ' + value ? 'on' : 'off');
     }
-  }
-
-  handleScreenTimer() {
-    if (this.screenTimeout) {
-      clearTimeout(this.screenTimeout);
-    }
-    exec('vcgencmd display_power 1');
-    this.screenTimeout = setTimeout(() => {
-      this.screenTimeout = null;
-      exec('vcgencmd display_power 0');
-    }, this.screenTimeOn);
   }
 
   /**
@@ -192,60 +144,6 @@ class VAssistant {
         promise.resolve(false);
         if (this.speechQueue.length) this.playQueue();
       });
-  }
-
-  private buildForecastSentence(data: IForecastData): string {
-    let greetTime = getDayTimeWord();  
-    let greet = Greets[greetTime][Math.floor(Math.random() * Greets[greetTime].length)];
-    let connector = SentenceConnectors[Math.floor(Math.random() * SentenceConnectors.length)];
-    let ender = SentenceEnders[Math.floor(Math.random() * SentenceEnders.length)];
-
-    let emmaGreet = `${greet} ${greetTime === 'morning' ? connector + ',' : ''}`;
-    let emmaCurrentWeather = `The current temperature is ${data.currentTemp}° ${data.isRising ? 'and rising' : data.isRising === null ? '' : 'and going down'}.`;
-    const houseData = VAssistantDB.get('houseData');
-    const insideSensorTemperatureId = houseData && houseData.insideSensorTemperature || null;
-    let insideSensorTemperature = nodes.find((node) => node.id === insideSensorTemperatureId);
-    let emmaInsideTemperature = '';
-
-    if (insideSensorTemperature) {
-      const temp = insideSensorTemperature.value.split(':')[0];
-      emmaInsideTemperature = 'Inside temperature sensor reads ' + temp + '°.'
-    }
-    
-    let showMax = data.maxTemp.hour > new Date().getHours();
-    let emmaMaxTemperature = showMax ? `Today's maximum is ${data.maxTemp.value}°.` : '';
-
-    let emmaWeatherDescription = `${data.description}.`;
-    let emmaDone = ender;
-
-    return `${emmaGreet} ${emmaCurrentWeather} ${emmaInsideTemperature} ${emmaMaxTemperature} ${emmaWeatherDescription} ${emmaDone}`;
-  }
-
-  private buildCalendarEventSentence(calendarName, eventData) {
-    let now = new Date();
-
-    let eventTime = eventData.startTime;
-    let isReminder = now.getTime() < eventData.startTime;
-    // We shouldn't get events from the past.
-    let remainingTime = eventTime.getTime() - now.getTime();
-    let start = isReminder ? Reminders[Math.floor(Math.random() * Reminders.length)] : '';
-    let calendar = `from ${calendarName}'s calendar`;
-    let type = eventData.type;
-    
-    let aMinute = 60 * 1000;
-    let anHour = aMinute * 60;
-    let time = '';
-    if (remainingTime <= aMinute) {
-      time = 'is about to start';
-    } else if (remainingTime > aMinute && remainingTime <= anHour) {
-      let minutes = Math.round(remainingTime / aMinute);
-      time = `starts in ${minutes} minutes`;
-    } else if (remainingTime > anHour) {
-      let hours = Math.round(remainingTime / (60 * 1000 * 60));
-      time = hours > 1 ? `starts in ${hours} hours` : 'starts in about an hour'
-    }
-
-    return `${start}, ${calendar}, ${type} "${eventData.name}", ${time}`;
   }
 
   private isAllowedToSpeak() {
@@ -290,13 +188,3 @@ class VAssistant {
 }
 
 export const assistant = new VAssistant(['7:00-23:59']);
-
-if (process.env.USER === 'pi') {
-  setInterval(() => {
-    // Play this sound and super low volume to keep the bluetooth speaker from turning off
-    player.play('./src/sounds/pre-notifier.mp3', {
-      // Command specific to raspberry audio player
-      mpg123: ['-f', 500]
-    });
-  }, 60 * 1000);
-}

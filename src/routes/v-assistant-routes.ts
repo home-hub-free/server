@@ -1,6 +1,5 @@
 import { Express } from 'express';
 import { assistant, VAssistantDB } from '../v-assistant/v-assistant.class';
-import { readCalendars } from '../handlers/google-calendar.handler';
 import { requireAuth } from '../auth/middleware';
 
 export function initVAssistantRoutes(app: Express) {
@@ -15,35 +14,6 @@ export function initVAssistantRoutes(app: Express) {
     assistant.say(request.body.text, true, zone, expectReply).catch((err) => {
       response.send(err);
     }).finally(() => response.send(true));
-  });
-
-  app.get("/emma", (request, response) => {
-    let forecasted = assistant.autoForecasted;
-    let latest = assistant.latestSpeeches;
-    let houseData = VAssistantDB.get('houseData') || {};
-  
-    response.send({ forecasted, latest, houseData });
-  });
-
-  app.get("/emma-weather", (request, response) => {
-    assistant.sayWeatherForecast().then((sentence) => {
-      response.send(sentence);
-    });
-  });
-  
-  app.get("/emma-calendar", (request, response) => {
-    readCalendars().then((calendars) => {
-      calendars.forEach((calendar) => {
-        if (!calendar.events.length) {
-          assistant.say(`There's nothing for today in ${calendar.calendarName}'s calendar`);
-        } else {
-          calendar.events.forEach((event) => {
-            assistant.sayCalendarEvent(calendar.calendarName, event);
-          });
-        }
-      });
-      response.send(calendars);
-    });
   });
 
   app.post("/update-house-data", requireAuth, (request, response) => {

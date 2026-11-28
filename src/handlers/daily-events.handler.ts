@@ -3,7 +3,6 @@ import moment from 'moment';
 import schedule from 'node-schedule';
 import { log, EVENT_TYPES } from '../logger';
 import { forecast, updateWeatherData } from './forecast.handler';
-import { readCalendars, ICalendarData, IEventData } from './google-calendar.handler';
 import { assistant, VAssistantDB } from '../v-assistant/v-assistant.class';
 import { nodes, isStale } from './node.handler';
 
@@ -85,23 +84,22 @@ export function initDailyEvents() {
   rule.second = 0;
   rule.dayOfWeek = new schedule.Range(0,6);
 
-  refreshAstroAndCalendar();
+  refreshAstro();
 
   // This runs daily at 12:05am, updates weather data and retrieves calendar data (if any)
   schedule.scheduleJob(rule, () => {
     cleanup();
-    refreshAstroAndCalendar();
+    refreshAstro();
   });
 }
 
-// Same discipline as `weatherTick`: the calendar read can reject (credentials, network) and
+// Same discipline as `weatherTick`: the astro read can reject (network) and
 // this chain runs unsupervised at boot and at 00:05 — never let it become an unhandled rejection.
-function refreshAstroAndCalendar(): Promise<void> {
+function refreshAstro(): Promise<void> {
   return updateAstroEvents()
-    .then(() => updateDailyGoogleCalendarEvents())
     .then(() => undefined)
     .catch((err) => {
-      log(EVENT_TYPES.error, [`Daily calendar refresh failed: ${describeError(err)}`]);
+      log(EVENT_TYPES.error, [`Daily astro refresh failed: ${describeError(err)}`]);
     });
 }
 
@@ -130,24 +128,6 @@ export function setSunsetEvent(desc, fn) {
       description: desc
     });
   };
-}
-
-function updateDailyGoogleCalendarEvents() {
-  return readCalendars().then((calendarsData: ICalendarData[]) => {
-    calendarsData.forEach((data: ICalendarData) => {
-      scheduleCalendarData(data);
-    });
-  });
-}
-
-function scheduleCalendarData(calendarData: ICalendarData) {
-  calendarData.events.forEach((event: IEventData) => {
-    let reminderTime = addMinutesToTimestamp(event.startTime, -15);
-
-    addDailyEvent(calendarData.calendarName + ' event ' + event.name, reminderTime, () => {
-      assistant.sayCalendarEvent(calendarData.calendarName, event);
-    });
-  });
 }
 
 function updateAstroEvents() {
@@ -203,10 +183,6 @@ function cleanup() {
     sunrise: {},
     sunset: {}
   };
-
-  assistant.autoForecasted.morning = false;
-  assistant.autoForecasted.afternoon = false;
-  assistant.autoForecasted.evening = false;
 
   // Natural reset of manual overrides (docs/EFFECTS_DYNAMIC.md §8/Stage 3): a user's
   // manual control "wins" for the rest of the day, then automations resume the next day.

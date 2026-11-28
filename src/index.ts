@@ -122,23 +122,6 @@ initTimers();
 // calendar. Skipped for sim instances: it calls out to the REAL calendar-service and can speak.
 if (!SIM) initBriefing();
 
-/**
- * Control-plane state now lives in SQLite (db/home-hub.db), opened + migrated by
- * the "./db/bootstrap" import above. Only non-DB support files are ensured here.
- */
-const CalendarFile = ["google-calendars.json"];
-
-CalendarFile.forEach((file) => {
-  try {
-    fs.readFileSync(file);
-  } catch (err) {
-    // Doesn't exist
-    if (err.code === "ENOENT") {
-      fs.writeFileSync(file, JSON.stringify({}));
-    }
-  }
-});
-
 // These are optional
 initDailyEvents();
 
