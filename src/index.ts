@@ -35,6 +35,7 @@ import { initDeviceLogRoutes } from "./routes/device-log-routes";
 import { initTimerRoutes } from "./routes/timer-routes";
 import { initAgendaRoutes } from "./routes/agenda-routes";
 import { initAssistantChatRoutes } from "./routes/assistant-chat-routes";
+import { initListenRoutes } from "./routes/listen-routes";
 import { initCameraRoutes } from "./routes/camera-routes";
 import { initPrinterRoutes } from "./routes/printer-routes";
 import { initTimers } from "./timers/scheduler";
@@ -102,6 +103,7 @@ initStateRoutes(app);
 initVAssistantRoutes(app);
 // Auth boundary for the gateway's persisted assistant chats (owner = the signed-in member).
 initAssistantChatRoutes(app);
+initListenRoutes(app);
 initWeatherRoutes(app);
 initPlacesRoutes(app);
 initZonesRoutes(app);
