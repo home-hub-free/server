@@ -32,6 +32,13 @@ describe("/lists", () => {
     expect(r.body.list.items.map((i: any) => i.text)).toEqual(["leche", "huevos"]);
   });
 
+  it("makes an empty list by name, and making it again changes nothing", () => {
+    const r = call("POST /lists", { body: { name: "Ferretería" } });
+    expect(r.body.list).toMatchObject({ id: "ferreteria", name: "Ferretería", items: [] });
+    expect(call("POST /lists", { body: { name: "ferreteria" } }).body.list.name).toBe("Ferretería");
+    expect(call("POST /lists", { body: { name: "" } }).statusCode).toBe(400);
+  });
+
   it("finds a list by name or slug, and lists every list", () => {
     expect(call("GET /lists/:id", { params: { id: "Súper" } }).body.list.items).toHaveLength(2);
     expect(call("GET /lists").body.lists.map((l: any) => l.id)).toContain("super");

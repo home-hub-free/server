@@ -5,8 +5,20 @@ import { requireAuth } from "../auth/middleware";
 /**
  * /lists — the household's named lists and notes. Reads stay open like every other hub GET; writes need a
  * signed-in member OR the service token (the voice path), so the dashboard and voice share one surface.
- * `POST /lists/items` creates the list when it does not exist yet ("apunta leche en la del súper").
+ * `POST /lists/items` creates the list when it does not exist yet ("apunta leche en la del súper");
+ * `POST /lists` {name} makes an empty one.
  */
+/** The dashboard socket mirror: any list change → `lists-update`, so an open Listas screen refreshes
+ * (a thing noted by voice appears without a reload). */
+function changed(list?: string) {
+  try {
+    const { io } = require("../handlers/websockets.handler");
+    io?.emit("lists-update", { list, at: new Date().toISOString() });
+  } catch {
+    // sockets not up (tests / early boot) — nothing to mirror to
+  }
+}
+
 export function initListsRoutes(app: Express) {
   app.get("/lists", (_req, res) => res.json({ ok: true, lists: listsRepo.list() }));
 
@@ -15,10 +27,23 @@ export function initListsRoutes(app: Express) {
     return l ? res.json({ ok: true, list: l }) : res.status(404).json({ ok: false, error: "not found" });
   });
 
+  // A list made on purpose, still empty («crea una lista de mandado», the dashboard's «Lista nueva»).
+  app.post("/lists", requireAuth, (req, res) => {
+    try {
+      const l = listsRepo.ensure(String(req.body?.name ?? ""));
+      changed(l.id);
+      return res.json({ ok: true, list: l });
+    } catch (e: any) {
+      return res.status(400).json({ ok: false, error: e.message });
+    }
+  });
+
   app.post("/lists/items", requireAuth, (req, res) => {
     const { list, text } = req.body || {};
     try {
-      return res.json({ ok: true, ...listsRepo.addItem(String(list || "pendientes"), String(text ?? "")) });
+      const out = listsRepo.addItem(String(list || "pendientes"), String(text ?? ""));
+      changed(String(list || "pendientes"));
+      return res.json({ ok: true, ...out });
     } catch (e: any) {
       return res.status(400).json({ ok: false, error: e.message });
     }
@@ -26,17 +51,21 @@ export function initListsRoutes(app: Express) {
 
   app.delete("/lists/items/:itemId", requireAuth, (req, res) => {
     const ok = listsRepo.removeItem(Number(req.params.itemId));
+    if (ok) changed();
     return res.status(ok ? 200 : 404).json({ ok });
   });
 
   app.delete("/lists/:id/items", requireAuth, (req, res) => {
     const l = listsRepo.get(String(req.params.id));
     if (!l) return res.status(404).json({ ok: false, error: "not found" });
-    return res.json({ ok: true, removed: listsRepo.clear(l.id) });
+    const removed = listsRepo.clear(l.id);
+    changed(l.id);
+    return res.json({ ok: true, removed });
   });
 
   app.delete("/lists/:id", requireAuth, (req, res) => {
     const ok = listsRepo.remove(String(req.params.id));
+    if (ok) changed(String(req.params.id));
     return res.status(ok ? 200 : 404).json({ ok });
   });
 }
