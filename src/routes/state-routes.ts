@@ -13,6 +13,8 @@ import { EffectsDB } from "./effects-routes";
 import { forecast, astro, weatherLastUpdated } from "../handlers/forecast.handler";
 import { recordAmbient, ambientByZone, type AmbientDigest } from "../ambient/ambient.store";
 import { recordVision } from "../ambient/vision.store";
+import { recordVoice } from "../ambient/voice.store";
+import { requireAuth } from "../auth/middleware";
 import { presenceByZone, liveRooms } from "../ambient/live-rooms";
 import { dayPart } from "../ambient/daypart";
 import { speakGain } from "../ambient/speak-gain";
@@ -194,6 +196,18 @@ export function initStateRoutes(app: Express): void {
       return;
     }
     res.json({ ok: true, vision: digest });
+  });
+
+  // Producer seam for recognised voices: the listen service POSTs here each time a satellite clip is
+  // recognised as a household member's own voice. It names a person, so unlike /perception it needs the
+  // service token. Ephemeral (TTL, never persisted); the hub FUSES it into `rooms`. See ambient/voice.store.ts.
+  app.post("/voice-presence", requireAuth, (req, res) => {
+    const heard = recordVoice(req.body ?? {});
+    if (!heard) {
+      res.status(400).json({ ok: false, error: "voice presence requires a 'zone' and an 'id'" });
+      return;
+    }
+    res.json({ ok: true, heard });
   });
 
   // Fused per-zone "who's around" world-model — the reader reads THIS instead of

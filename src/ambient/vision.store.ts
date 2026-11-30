@@ -30,6 +30,12 @@ export interface RoomPerson {
   assumed?: boolean;
   /** SMART_FACE_ID: a mid-dropout ghost (no live track), shown as fading rather than solid. */
   pendingLeft?: boolean;
+  /** Set by room-digest.ts when the NAME comes from the person's own voice, recognised in the room,
+   *  and not from a face (voice.store.ts). Body fields (posture, dwell) are present only when the
+   *  cameras saw exactly one person they could not name, so that body is theirs. */
+  via?: "voice";
+  /** With `via: "voice"`: seconds since their voice was last recognised there. */
+  heardAgoS?: number;
 }
 
 /** The per-zone vision digest the hub keeps (what the camera pushes, validated/normalized). */

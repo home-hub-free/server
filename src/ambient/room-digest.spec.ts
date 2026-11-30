@@ -109,4 +109,66 @@ describe("roomDigest fusion", () => {
     });
     expect(rooms.sala.observedAt).toBe("2026-06-29T20:05:00.000Z");
   });
+
+  // ── voices name the people the cameras cannot ──────────────────────────────────────────────
+  const NOW = Date.parse("2026-06-29T20:00:30.000Z");
+  const heard = (id: string, name: string, agoS: number) => ({ id, name, confidence: 0.8, heardAt: NOW - agoS * 1000 });
+  const body = (o: object = {}) => ({ id: null, name: null, cls: "unknown" as const, confidence: 0, ...o });
+
+  it("two bodies the cameras cannot name + two voices recognised there: the room's people are those two", () => {
+    const rooms = roomDigest({ ambient: {}, pir: {},
+      vision: { cocina: vis("cocina", { count: 2, occupied: true, people: [body(), body({ id: "guest:9", cls: "guest" })] }) },
+      voice: { cocina: [heard("david", "David", 10), heard("ana", "Ana", 40)] } }, NOW);
+    expect(rooms.cocina.people?.map((p) => p.name).sort()).toEqual(["Ana", "David"]);
+    expect(rooms.cocina.count).toBe(2);
+    expect(rooms.cocina.people?.every((p) => p.via === "voice" && p.posture === undefined)).toBe(true);
+    expect(rooms.cocina.source).toContain("voice");
+  });
+
+  it("one unnamed body and one voice: the body is theirs and keeps its posture and dwell", () => {
+    const rooms = roomDigest({ ambient: {}, pir: {},
+      vision: { cocina: vis("cocina", { count: 1, occupied: true, people: [body({ posture: "sitting", dwellS: 300 })] }) },
+      voice: { cocina: [heard("ana", "Ana", 5)] } }, NOW);
+    expect(rooms.cocina.people).toEqual([expect.objectContaining({ id: "ana", name: "Ana", cls: "household", via: "voice", posture: "sitting", dwellS: 300, heardAgoS: 5 })]);
+  });
+
+  it("the cameras already name them in the room: the voice adds nothing", () => {
+    const seen = { id: "ana", name: "Ana", cls: "household" as const, confidence: 0.8 };
+    const rooms = roomDigest({ ambient: {}, pir: {},
+      vision: { cocina: vis("cocina", { count: 2, occupied: true, people: [seen, body()] }) },
+      voice: { cocina: [heard("ana", "Ana", 5)] } }, NOW);
+    expect(rooms.cocina.people).toEqual([seen, body()]);
+    expect(rooms.cocina.source).not.toContain("voice");
+  });
+
+  it("the cameras name them in another room right now: the cameras win", () => {
+    const rooms = roomDigest({ ambient: {}, pir: {},
+      vision: { oficina: vis("oficina", { count: 1, occupied: true, people: [{ id: "ana", name: "Ana", cls: "household", confidence: 0.8 }] }),
+                cocina: vis("cocina", { count: 1, occupied: true, people: [body()] }) },
+      voice: { cocina: [heard("ana", "Ana", 5)] } }, NOW);
+    expect(rooms.cocina.people).toEqual([body()]);
+  });
+
+  it("a position hypothesis in another room does not outrank their own voice", () => {
+    const rooms = roomDigest({ ambient: {}, pir: {},
+      vision: { oficina: vis("oficina", { count: 1, occupied: true, people: [{ id: "ana", name: "Ana", cls: "household", confidence: 0.4, assumed: true }] }),
+                cocina: vis("cocina", { count: 1, occupied: true, people: [body()] }) },
+      voice: { cocina: [heard("ana", "Ana", 5)] } }, NOW);
+    expect(rooms.cocina.people?.[0].name).toBe("Ana");
+  });
+
+  it("the cameras cover the room and see nobody unnamed: an old voice has left, a fresh one is still there", () => {
+    const empty = { cocina: vis("cocina", { count: 0, occupied: false, people: [] }) };
+    expect(roomDigest({ ambient: {}, pir: {}, vision: empty, voice: { cocina: [heard("ana", "Ana", 60)] } }, NOW).cocina.people).toEqual([]);
+    const fresh = roomDigest({ ambient: {}, pir: {}, vision: empty, voice: { cocina: [heard("ana", "Ana", 8)] } }, NOW).cocina;
+    expect(fresh.people?.[0].name).toBe("Ana");
+    expect(fresh.occupied).toBe(true);
+    expect(fresh.count).toBe(1);
+  });
+
+  it("a room with no camera: the voices heard there are its people", () => {
+    const rooms = roomDigest({ ambient: { sala: amb("sala", { occupied: true }) }, pir: {}, vision: {}, voice: { sala: [heard("david", "David", 70)] } }, NOW);
+    expect(rooms.sala.people).toEqual([expect.objectContaining({ id: "david", via: "voice" })]);
+    expect(rooms.sala.count).toBeUndefined();
+  });
 });

@@ -7,6 +7,7 @@
 import { sensorNodes } from "../handlers/node.handler";
 import { ambientByZone } from "./ambient.store";
 import { visionByZone } from "./vision.store";
+import { voiceByZone } from "./voice.store";
 import { roomDigest, RoomDigest } from "./room-digest";
 
 /** Per-zone presence from the PIR/motion sensors (occupied when ANY of a zone's presence/motion sensors
@@ -39,7 +40,7 @@ export function pirOccupiedByZone(): Record<string, boolean> {
 /** The fused per-zone world-model (camera roster ⊕ ambient ⊕ PIR) from the live stores. */
 export function liveRooms(now = Date.now()): Record<string, RoomDigest> {
   return roomDigest(
-    { ambient: ambientByZone(now), vision: visionByZone(now), pir: pirOccupiedByZone() },
+    { ambient: ambientByZone(now), vision: visionByZone(now), pir: pirOccupiedByZone(), voice: voiceByZone(now) },
     now,
   );
 }

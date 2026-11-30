@@ -1,11 +1,19 @@
 /**
- * Room digest — the hub FUSES its three per-zone perception sources into one world-model the reader reads
+ * Room digest — the hub FUSES its per-zone perception sources into one world-model the reader reads
  * on GET /state as `rooms` (PERCEPTION_TO_AGENT_PLAN §3.1). It reconciles the
  * three presence notions:
  *
  *   - vision  (camera world-model) — authoritative for WHO and HOW MANY (identity roster + count).
  *   - ambient (satellite mic)      — activity/noise levels + a coarse occupied flag.
  *   - pir     (presence/motion)    — fallback occupancy (can only ever say ">=1 person", never who).
+ *   - voice   (recognised voices)  — names a person the cameras see but cannot name, or do not see.
+ *
+ * Voice rule: a household member whose own voice was just recognised in a room is in that room. The
+ * cameras count bodies and often cannot name them; a voice names a person and cannot say which body is
+ * theirs. So a heard person takes the place of one body the cameras could not name (keeping that body's
+ * posture and dwell only when there is exactly one such body and one such voice). The cameras win when
+ * they name that person in ANOTHER room right now, and when they cover the room, name everyone in it,
+ * and the voice is older than VOICE_FRESH_S (the person has most likely walked out).
  *
  * Fusion rules (plan Q2): the camera roster wins for *who/how many*; `occupied` is the OR of every source
  * (never miss a person). Pure over its inputs (no I/O, no clock dependency beyond the passed `now`), so
@@ -13,6 +21,11 @@
  */
 import type { AmbientDigest } from "./ambient.store";
 import type { RoomPerson, VisionDigest } from "./vision.store";
+import type { HeardPerson } from "./voice.store";
+
+/** A voice this recent places its person even where the cameras name everybody else in the room. */
+const VOICE_FRESH_S = 20;
+const same = (a?: string | null, b?: string | null) => !!a && !!b && String(a).toLowerCase() === String(b).toLowerCase();
 
 /** One fused per-zone room — the "who's around" shape served in GET /state. */
 export interface RoomDigest {
@@ -35,7 +48,7 @@ export interface RoomDigest {
   /** 0..1 ambient room volume (satellite mic). */
   noiseLevel?: number;
   /** Which sources contributed — for trust/debug + the reader's grounding confidence. */
-  source: Array<"vision" | "ambient" | "pir">;
+  source: Array<"vision" | "ambient" | "pir" | "voice">;
   /** Most-recent observation among the contributing sources. */
   observedAt: string;
 }
@@ -45,6 +58,8 @@ export interface RoomDigestInputs {
   vision: Record<string, VisionDigest>;
   /** zone -> any PIR/presence sensor firing. Only `true` zones contribute (an idle PIR isn't presence). */
   pir: Record<string, boolean>;
+  /** zone -> household members whose own voice was recognised there just now (voice.store.ts). */
+  voice?: Record<string, HeardPerson[]>;
 }
 
 /** Fuse the three per-zone perception maps into one `rooms` world-model. A zone is emitted when ANY
@@ -52,9 +67,15 @@ export interface RoomDigestInputs {
  *  the consumer applies its own activity threshold + identity confidence gate. */
 export function roomDigest(inputs: RoomDigestInputs, now = Date.now()): Record<string, RoomDigest> {
   const { ambient, vision, pir } = inputs;
+  const voice = inputs.voice ?? {};
+  // where the cameras name a household member by a live face read (a position hypothesis does not outrank a voice)
+  const seenIn = new Map<string, string>();
+  for (const [z, v] of Object.entries(vision))
+    for (const p of v.people) if (p.cls === "household" && p.id && !p.assumed) seenIn.set(String(p.id).toLowerCase(), z);
   const zones = new Set<string>([
     ...Object.keys(ambient),
     ...Object.keys(vision),
+    ...Object.keys(voice),
     ...Object.keys(pir).filter((z) => pir[z]),
   ]);
 
@@ -69,8 +90,33 @@ export function roomDigest(inputs: RoomDigestInputs, now = Date.now()): Record<s
     if (a) source.push("ambient");
     if (p) source.push("pir");
 
+    // People: the camera roster, with the voices recognised here naming whoever the cameras could not.
+    let people: RoomPerson[] | undefined = v ? [...v.people] : undefined;
+    const heard = (voice[zone] ?? []).filter((h) => {
+      if (people?.some((x) => same(x.id, h.id) || same(x.name, h.name))) return false; // the cameras already name them here
+      const elsewhere = seenIn.get(h.id.toLowerCase());
+      return !(elsewhere && elsewhere !== zone); // the cameras name them in another room right now
+    });
+    const unnamed = (people ?? []).filter((x) => !x.name);
+    const placed: RoomPerson[] = [];
+    heard.forEach((h, i) => {
+      const heardAgoS = Math.max(0, Math.round((now - h.heardAt) / 1000));
+      const body = unnamed[i];
+      if (v && !body && heardAgoS > VOICE_FRESH_S) return; // the cameras cover the room and see nobody unnamed: they left
+      const one = heard.length === 1 && unnamed.length === 1 ? body : undefined; // one voice, one unnamed body: it is theirs
+      if (body) people = people!.filter((x) => x !== body);
+      placed.push({
+        ...(one ? { dwellS: one.dwellS, moving: one.moving, posture: one.posture } : {}),
+        id: h.id, name: h.name, cls: "household", confidence: h.confidence, via: "voice", heardAgoS,
+      });
+    });
+    if (placed.length) {
+      people = [...(people ?? []), ...placed];
+      source.push("voice");
+    }
+
     const occupied =
-      (v ? v.occupied || v.count > 0 : false) || a?.occupied === true || p;
+      (v ? v.occupied || v.count > 0 : false) || a?.occupied === true || p || placed.length > 0;
 
     // Latest observation among the sources; PIR has no timestamp of its own, so fall back to `now`.
     const stamps = [v?.observedAt, a?.observedAt].filter((s): s is string => !!s);
@@ -81,7 +127,8 @@ export function roomDigest(inputs: RoomDigestInputs, now = Date.now()): Record<s
     out[zone] = {
       zone,
       occupied,
-      ...(v ? { count: v.count, people: v.people } : {}),
+      ...(v ? { count: Math.max(v.count, people!.length) } : {}),
+      ...(people ? { people } : {}),
       ...(v?.activity ? { activity: v.activity } : {}),
       ...(v?.activityHint
         ? { activityHint: v.activityHint, activityHintConf: v.activityHintConf ?? "low" }
