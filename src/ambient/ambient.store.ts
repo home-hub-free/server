@@ -2,10 +2,8 @@
  * Ambient perception store — the hub's small, in-memory, per-zone digest of how ACTIVE each room is
  * right now. Producers POST /ambient: the voice satellite's per-30s report (room volume/noise) and
  * voice-pipeline's per-utterance ping (speech loudness — tagged `utterance:true`); later the camera
- * world-model (occupancy/activity). The agent reads the live map inside GET /state as `ambient`.
- * (The original consumer, llm-gateway proactivity.ts's dynamic quiet-hours, was deleted at the P6
- * cutover — the current consumer is speak-gain.ts's per-zone reply-volume curve, ADAPTIVE_SPEAK_VOLUME
- * plan.)
+ * world-model (occupancy/activity). The live map is served inside GET /state as `ambient`;
+ * the consumer is speak-gain.ts's per-zone reply-volume curve (ADAPTIVE_SPEAK_VOLUME plan).
  *
  * TWO CHANNELS, one digest: `noiseLevel`/`activityLevel`/`occupied` stay last-write-wins (any ping
  * refreshes them, exactly as before) but `background` is a separate slow EMA fed ONLY by pings that
@@ -15,11 +13,11 @@
  *
  * Deliberately ephemeral + best-effort, like the ingestion seam: pings are volatile, expire on a TTL,
  * and NEVER touch SQLite. The control plane has zero dependency on ambient data — a zone with no fresh
- * ping simply drops out of the map and the agent falls back to the clock. This is "perception", not
+ * ping simply drops out of the map and consumers fall back to the clock. This is "perception", not
  * control-plane truth.
  */
 
-/** The per-zone digest the agent consumes (mirrors llm-gateway AmbientSnapshot). */
+/** The per-zone digest served in GET /state. */
 export interface AmbientDigest {
   zone: string;
   /** 0..1 normalized room volume/RMS from a satellite mic. */

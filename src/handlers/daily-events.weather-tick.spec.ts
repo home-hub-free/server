@@ -15,9 +15,9 @@ jest.mock("./forecast.handler", () => ({
   updateWeatherData: () => weatherImpl(),
 }));
 jest.mock("./node.handler", () => ({ nodes: [] }));
-jest.mock("../v-assistant/v-assistant.class", () => ({
-  assistant: { tempDifferenceAnnouncements: {}, say: () => Promise.resolve(false) },
-  VAssistantDB: { get: () => undefined },
+jest.mock("../announce/announcer", () => ({
+  announcer: { tempDifferenceAnnouncements: {}, say: () => Promise.resolve(false) },
+  houseConfig: { get: () => undefined },
 }));
 jest.mock("../logger", () => ({
   EVENT_TYPES: { error: "[ERROR]", daily_event: "[DAILY EVENT]" },

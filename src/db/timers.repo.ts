@@ -144,7 +144,7 @@ const advanceStmt = db.prepare(
   "UPDATE timers SET fire_at = @fire_at, end_at = @end_at, notify_at = @notify_at, status = 'pending' WHERE id = @id",
 );
 
-/** Short, human-quotable id (the agent reads it from list_timers, then cancels by it). */
+/** Short, human-quotable id (the reader reads it from the timer list, then cancels by it). */
 function newId(): string {
   return randomUUID().replace(/-/g, "").slice(0, 8);
 }

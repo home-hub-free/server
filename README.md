@@ -11,7 +11,7 @@ tags: [server, hub, api]
 
 The **central hub** of home-hub-free: the control plane that connects the dashboard, the
 voice/assistant layer, and the physical ESP device fleet. TypeScript + Express on **port 8088**
-(+ Socket.IO), deployed on the Ubuntu 24.04 box (see the root [`../PROJECT_STATE.md`](../PROJECT_STATE.md)
+(+ Socket.IO), on the Ubuntu 24.04 box (see the root [`../PROJECT_STATE.md`](../PROJECT_STATE.md)
 §2 for the live service map and hardware).
 
 > The authoritative dev contracts — HTTP API table, auth & identity, the ingestion-source
@@ -28,20 +28,21 @@ voice/assistant layer, and the physical ESP device fleet. TypeScript + Express o
   (motion → light, temp → cooler); the orchestrator fires them.
 - **Serves the dashboard.** Config mutations, manual device control (`/device-update`), and
   live updates over Socket.IO (`device-update` / `sensor-update` / `*-declare`).
+- **Carries the assistant.** `POST /assistant/ask` sends a typed or spoken turn to the reader and
+  keeps chats in the hub's own tables; the agenda, timers, lists and guests live here too.
 - **Feeds the AI layer.** A producer-only **ingestion seam** publishes every authoritative
   state change to MQTT for the memory/LLM services — the hub never reads their stores.
 - **Fronts household login.** `users` / `sessions` with scrypt-hashed passwords and bearer
-  tokens; a `HUB_SERVICE_TOKEN` for trusted internal callers (reflex, the scheduler).
+  tokens; a `HUB_SERVICE_TOKEN` for trusted internal callers (the reader, the scheduler).
 
 ## Architecture at a glance
 
 - **Control-plane state is a local embedded SQLite DB** (`better-sqlite3`, synchronous, WAL) at
-  `db/home-hub.db`, opened + migrated by `src/db/`. Tables: `devices`, `sensors`, `effects`,
-  `kv_config`, `users`, `sessions`. The DB is **local to the hub by design** — the control plane
+  `db/home-hub.db`, opened + migrated by `src/db/` (schema in `src/db/schema.ts`). The DB is **local to the hub by design** — the control plane
   keeps working even when the memory/LLM services are down.
-- **`Device` / `Sensor` classes** (`src/classes/`) model the fleet: `autoTrigger` (respects the
-  `manual` lock + operational ranges) vs `manualTrigger` (user override), `DeviceBlinds` for
-  stepper blinds, boolean vs value sensors firing effect callbacks.
+- **`Node`** (`src/classes/node.class.ts`) models every device and sensor as a set of typed
+  channels: `autoTrigger` (respects the `manual` lock + operational ranges) vs `manualTrigger`
+  (user override); sensor channels fire the automation hook.
 - **The ingestion seam** (`src/clients/ingestion.ts`) tags every emit with a `source`
   (`device` / `dashboard` / `voice` / `llm` / `system` / `automation`) so the AI layer can tell
   the actors apart. Fire-and-forget QoS-0, gated on a live broker, never throws into a device
@@ -55,7 +56,7 @@ npm run build     # tsc → dist/
 npm start         # node dist/index.js
 npm run prod      # build + start
 npx jest          # run all tests
-npx jest --testPathPattern=device.class   # a single test file
+npx jest --testPathPattern=node.cooler    # a single test file
 ```
 
 ## HTTP API
@@ -86,15 +87,14 @@ cannot do that now, 504 the printer did not answer); a node that cannot be reach
 - **`PRINTER_NODE_TOKEN`** (in `.env`) must equal the node's `NODE_TOKEN`. The hub sends
   it as `X-Node-Token`; without it a node that has a token refuses every change.
 - **`PRINTER_ANNOUNCE_LANG`**: `es` (default) or `en`. A report that says a print finished
-  or failed, or that a temperature fault tripped, is spoken through the assistant in the
+  or failed, or that a temperature fault tripped, is spoken through the hub's announce sink in the
   printer's zone and emitted to the dashboard as the `printer-event` socket message.
 - `printer` is in `PRECISION_CATEGORIES`: the hub never pushes state at it. Only two of
   its fields are channels (`printing`, `online`), so the ingestion seam gets an event when
   a print starts or ends, not one per 10 s report, and those events are stamped
   `coveredByEffect`.
 
-Not run against a real printer node yet (2026-11-27): the routes are covered by
-`printer-routes.spec.ts` and were driven once against a simulated node.
+The routes are covered by `printer-routes.spec.ts`; a real print through them is not verified.
 
 ### Sensor-node temperature calibration
 
@@ -113,12 +113,12 @@ method is in the firmware (`devices/sensor-node/README.md`, Temperature calibrat
   the 30 s offline sweep keeps it for 1.5 times that long. The next declare without
   `sleep` clears it.
 
-No board has completed a calibration cycle against this code yet (2026-11-27).
+A full calibration cycle on a real board is not verified.
 
 ## OTA & the device fleet
 
 The ESP firmware lives in its own repo (`devices/`, out of scope here). The hub serves
-**pull-based OTA**: `./hub publish` stages `firmware.bin` + `manifest.json` into
-`server/firmware/<category>/`, and devices poll `GET /firmware/<category>` (304 when current).
-OTA is keyed by category. See the fleet contract in [`../CLAUDE.md`](../CLAUDE.md) (Device
+**pull-based OTA**: `./hub publish` stages each chip's `firmware.bin` + `manifest.json` into
+`server/firmware/<category>/<chip>/`, and devices poll `GET /firmware/<category>?chip=<chip>`
+(304 when current). OTA is keyed by category + chip. See the fleet contract in [`../CLAUDE.md`](../CLAUDE.md) (Device
 Firmware).

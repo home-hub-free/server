@@ -77,7 +77,7 @@ export function applySleepDeclare(node: Node, body: { sleep?: unknown; battery?:
 const SENSOR_CATEGORIES = new Set<NodeCategory>(["motion", "presence", "temp/humidity"]);
 
 /** A node is a "sensor" if it's a pure sensor category; everything else (incl. the
- * cooler, which also reports temps) is a "device" for the legacy split endpoints. */
+ * cooler, which also reports temps) is a "device" for the split device/sensor endpoints. */
 export function isSensorNode(node: Node): boolean {
   // Hard-coded sensor categories, OR anything that introduced itself through
   // `/sensor-declare` (a custom-built sensor the hub has no category for).
@@ -103,11 +103,11 @@ export function buildClientNodeData(node: Node) {
   return node.toClientData();
 }
 
-/** Sensor-shaped client payload (matches the legacy buildClientSensorData). */
+/** Sensor-shaped client payload. */
 export function buildClientSensorData(node: Node) {
   // Defensive normalization at the client seam: a scalar boolean sensor always
   // ships a real boolean, so the dashboard's `value === true` never trips on a
-  // legacy numeric (0/1) — even before a server restart re-normalizes the node.
+  // numeric (0/1) — even before a server restart re-normalizes the node.
   const value =
     node.type === "boolean" && !isObjectBlobCategory(node.category)
       ? toBoolean(node.value)
@@ -143,7 +143,7 @@ export function persistNode(node: Node): void {
   NodesDB.set(node.id, node.toClientData());
 }
 
-/** Stage-3 shim: adopt a device's self-declared channel schema (marks it channel-aware). */
+/** Adopt a device's self-declared channel schema (marks it channel-aware). */
 export function applyDeclaredChannels(node: Node, channels: any): void {
   if (Array.isArray(channels) && channels.length) {
     node.channelAware = true;
@@ -151,7 +151,7 @@ export function applyDeclaredChannels(node: Node, channels: any): void {
   }
 }
 
-/** Fold a {key,value} channel-reading array into the legacy value blob. */
+/** Fold a {key,value} channel-reading array into the value blob. */
 export function mergeChannelReadings(node: Node, channels: any[]): void {
   channels.forEach((c) => {
     if (!c || c.key == null) return;

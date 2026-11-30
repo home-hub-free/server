@@ -1,12 +1,9 @@
 /**
- * Channel projection — Stage 1 of the data-contract redesign (see
- * docs/DATA_CONTRACTS.md).
+ * Channel projection (see docs/DATA_CONTRACTS.md).
  *
- * The target model represents every device/sensor as a unified `Node` carrying a
- * set of typed `Channel`s (each independently an actuator, a sensor, or a setting).
- * This module is the *projection* of today's `Device`/`Sensor` classes into that
- * shape, so the new flat per-channel contract can ship on the ingestion seam
- * (LLM-only) WITHOUT touching firmware, the control plane, or the DB yet.
+ * Every device/sensor is a `Node` carrying a set of typed `Channel`s (each
+ * independently an actuator, a sensor, or a setting). This module projects a
+ * node's value blob into that shape and back.
  *
  * These are pure functions over duck-typed inputs (no `Device`/`Sensor` import) to
  * avoid an import cycle with the class modules and to keep them trivially testable.
@@ -19,9 +16,9 @@ export type ChannelKind = "boolean" | "number" | "enum";
  * The static shape of a channel — its key/role/kind/unit/range, WITHOUT a live
  * value. This is the single source of truth for "what channels does category X
  * have", shared by:
- *  - the Stage-1 projection (`deviceToChannels`, zips in live values),
- *  - Stage-3 declare synthesis (a legacy device that doesn't self-describe), and
- *  - Stage-3 `/set` routing (which channels are writable and their keys).
+ *  - the projection (`deviceToChannels`, zips in live values),
+ *  - declare synthesis (a device that doesn't self-describe), and
+ *  - `/set` routing (which channels are writable and their keys).
  */
 export interface ChannelSpec {
   /** "power" | "brightness" | "position" | "fan" | "water" | "target" | ... */
@@ -65,7 +62,7 @@ const PCT = { min: 0, max: 100, step: 1 };
 
 /**
  * The channel schema for a device category — the static specs, no values. Returns
- * null for unknown/legacy categories so callers can fall back to a generic,
+ * null for unknown categories so callers can fall back to a generic,
  * value-inferred channel. Keep this in lockstep with the firmware contract in
  * docs/DATA_CONTRACTS.md.
  */
@@ -125,7 +122,7 @@ export function channelSchema(category: string | undefined): ChannelSpec[] | nul
         { key: "battery", role: "sensor", kind: "number", unit: "%", writable: false },
       ];
 
-    // Sensor categories (Stage 4 — the unified Node world treats these the same).
+    // Sensor categories (a Node treats these the same).
     case "motion":
     case "presence":
       return [{ key: "presence", role: "sensor", kind: "boolean", writable: false }];
@@ -161,7 +158,7 @@ export function channelSchema(category: string | undefined): ChannelSpec[] | nul
   }
 }
 
-/** Categories whose legacy value blob is a per-channel object (cooler,
+/** Categories whose value blob is a per-channel object (cooler,
  * presence-relay) — as opposed to a scalar or the temp/humidity "t:h" string. The
  * codec keys into these by channel; the `/set` builder emits one request per
  * changed channel. Single point of truth so a new object-blob category rides along
@@ -233,7 +230,7 @@ export function reconcileValueWrite(category: string | undefined, previous: any,
   return base;
 }
 
-/** Read one channel's live value out of a legacy value blob, coerced to its kind.
+/** Read one channel's live value out of a value blob, coerced to its kind.
  * Object-blob devices (evap-cooler, presence-relay) key into the blob; the
  * temp/humidity sensor splits its "t:h" string; single-channel devices carry the
  * value directly. */
@@ -251,7 +248,7 @@ function readChannelValue(category: string | undefined, spec: ChannelSpec, devic
 }
 
 /**
- * Read a single channel's current value out of a legacy value blob, by key. The
+ * Read a single channel's current value out of a value blob, by key. The
  * channel-value codec's read half — used by the evaluator and the Node facade to
  * see channel state without caring how it's packed. Returns undefined for an
  * unknown channel/category.
@@ -283,7 +280,7 @@ function inferredSpec(key: string, deviceValue: any): ChannelSpec | undefined {
 }
 
 /**
- * Write a single channel's value back into the legacy value blob, returning the new
+ * Write a single channel's value back into the value blob, returning the new
  * blob (the codec's write half). Multi-channel devices key into the object; the
  * temp/humidity sensor rebuilds its "t:h" string; single-channel devices become the
  * scalar value. Pure — does not mutate the input.
@@ -324,7 +321,7 @@ export function toBoolean(v: any): boolean {
  * and authoritative — the firmware turns OFF any roster layer not named in it,
  * so a caller must encode every layer it knows about, not just the ones that
  * changed. Returns `undefined` for a non-array/empty input so `legacySetUrl` can
- * omit the `noiseLayers` param entirely (pre-noise firmware, or a blob that
+ * omit the `noiseLayers` param entirely (firmware without noise layers, or a blob that
  * hasn't reported layers yet) — the same forward-compat shape as `flip`/`eco`.
  * Entries without a string `id` are ignored; `level` is clamped to 0-100 and a
  * non-finite level defaults to 0.
@@ -355,7 +352,7 @@ export function deviceToChannels(device: DeviceLike): Channel[] {
     }));
   }
 
-  // Unknown/legacy category: infer a single generic actuator channel from the value.
+  // Unknown category: infer a single generic actuator channel from the value.
   const kind: ChannelKind = typeof device.value === "boolean" ? "boolean" : "number";
   const value = kind === "boolean" ? toBoolean(device.value) : toNumber(device.value) ?? 0;
   return [
@@ -364,7 +361,7 @@ export function deviceToChannels(device: DeviceLike): Channel[] {
 }
 
 /** One outbound device request. `channel` is set for channel-addressed requests so
- * the caller can revert just that channel on failure; absent for the legacy
+ * the caller can revert just that channel on failure; absent for the
  * whole-value request. */
 export interface SetRequest {
   url: string;
@@ -388,13 +385,13 @@ export function encodeBlobParams(value: Record<string, any>): string {
 }
 
 /**
- * Build the outbound `/set` request(s) for a device write — the Stage-3
- * compatibility shim's core, isolated here as a pure function so it can be tested
+ * Build the outbound `/set` request(s) for a device write,
+ * isolated here as a pure function so it can be tested
  * without importing the device/socket/camera side-effect modules.
  *
- *  - **legacy** (`channelAware:false`): byte-identical to the historical wire —
+ *  - **whole-value** (`channelAware:false`):
  *    `/set?fan=&water=` for the cooler, `/set?value=` otherwise. One request, no
- *    `channel` (so a failure reverts the whole value, as before).
+ *    `channel` (so a failure reverts the whole value).
  *  - **channel-aware**: one channel-addressed request per WRITABLE channel. The
  *    multi-channel cooler emits only the channels that changed vs `previous`;
  *    single-channel devices emit their one channel. Camera (no writable channels)
@@ -416,7 +413,7 @@ export function buildSetRequests(opts: {
     if (opts.category === "evap-cooler") {
       return [{ url: `${base}/set?fan=${opts.value.fan}&water=${opts.value.water}` }];
     }
-    // A legacy node whose value is a per-key blob (no hub category for it): one
+    // A whole-value node whose value is a per-key blob (no hub category for it): one
     // request carrying every key as its own param — never "[object Object]".
     if (isPlainObject(opts.value) && !isObjectBlobCategory(opts.category)) {
       return [{ url: `${base}/set?${encodeBlobParams(opts.value)}` }];

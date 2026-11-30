@@ -1,6 +1,6 @@
 /**
  * places.budget.spec.ts — the persistent monthly free-tier budget fuse (P-K,
- * docs/plans/PLACES_ADAPTER.md Phase 2b, step 2b.2).
+ * docs/plans/PLACES_ADAPTER.md).
  *
  * Same env-isolation convention as places.handler.spec.ts: `PLACES_MONTHLY_BUDGET` (and every
  * other config env this module reads) is consumed ONCE at module load into a top-level const, so
@@ -128,7 +128,7 @@ describe('places.handler — monthly budget fuse: persists across a simulated re
 
     // Simulate a process restart: a brand-new module instance (fresh top-level state — daily
     // counter, both caches, everything resets) wired to the SAME backing store, mirroring what
-    // bench/corpus-reflex.sh's real "restart the hub" case would do to a live deploy.
+    // a real hub restart would do to a live deploy.
     const mod2 = freshModule({ PLACES_API_KEY: 'test-key', PLACES_MONTHLY_BUDGET: '2' });
     const kv2 = fakeKv(store); // same `store` object — this IS the persistence
     mod2.placesKv.get = kv2.get;

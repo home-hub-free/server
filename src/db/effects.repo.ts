@@ -1,3 +1,4 @@
+import type { Statement } from "better-sqlite3";
 import { db } from "./connection";
 import {
   CategoryResolver,
@@ -27,8 +28,8 @@ export interface IEffect {
   };
 }
 
-/** A rule in the dynamic shape WITH its stable row id + enabled flag — the agent-facing view
- *  (GET /state) so the assistant can name a specific rule to disable or delete. */
+/** A rule in the dynamic shape WITH its stable row id + enabled flag — the reader-facing view
+ *  (GET /state) so the reader can name a specific rule to disable or delete. */
 export interface EffectSummary {
   id: number;
   enabled: boolean;
@@ -41,7 +42,7 @@ export interface EffectSummary {
 }
 
 /**
- * The automation-rule store. As of EFFECTS_DYNAMIC Stage 1 the stored shape is the
+ * The automation-rule store. The stored shape is the
  * dynamic `trigger + arms` model (docs/EFFECTS_DYNAMIC.md §5), spread across three
  * tables (`effects` / `effect_arms` / `effect_conditions`). Reads reassemble whole
  * `Effect` objects so `evaluate` and the contracts see complete rules; replace-all is a
@@ -50,26 +51,25 @@ export interface EffectSummary {
  * Two surfaces:
  *   - canonical (dynamic): `getAll()` / `setAll()` / `add()` — what the runtime uses.
  *   - boundary (flat DTO): `getNormalized()` / `setNormalized()` / `addNormalized()` and
- *     the legacy `get()/set()` shim — the `when → set` shape the dashboard, LLM gateway,
- *     and state dump still speak, adapted via `effect-compat.ts`. Stage 4 teaches those
- *     callers the dynamic shape and removes this boundary (and effects-normalize.ts).
+ *     the `IEffect` `get()/set()` shim — the `when → set` shape the dashboard
+ *     speaks, adapted via `effect-compat.ts`.
  */
-// Statements are prepared lazily (first use), never at module load — migrate.ts imports
-// this repo before the dynamic tables exist, so preparing at import time would crash boot.
-let _selEffects: ReturnType<typeof db.prepare> | undefined;
-let _selArms: ReturnType<typeof db.prepare> | undefined;
-let _selConds: ReturnType<typeof db.prepare> | undefined;
-let _delEffects: ReturnType<typeof db.prepare> | undefined;
-let _delEffectById: ReturnType<typeof db.prepare> | undefined;
-let _delArmsByEffect: ReturnType<typeof db.prepare> | undefined;
-let _updEffect: ReturnType<typeof db.prepare> | undefined;
-let _updEffectEnabled: ReturnType<typeof db.prepare> | undefined;
-let _updEffectFired: ReturnType<typeof db.prepare> | undefined;
-let _lapseOnce: ReturnType<typeof db.prepare> | undefined;
-let _sweepOnce: ReturnType<typeof db.prepare> | undefined;
-let _insEffect: ReturnType<typeof db.prepare> | undefined;
-let _insArm: ReturnType<typeof db.prepare> | undefined;
-let _insCond: ReturnType<typeof db.prepare> | undefined;
+// Statements are prepared lazily (first use), never at module load.
+type Stmt = Statement<unknown[]>;
+let _selEffects: Stmt | undefined;
+let _selArms: Stmt | undefined;
+let _selConds: Stmt | undefined;
+let _delEffects: Stmt | undefined;
+let _delEffectById: Stmt | undefined;
+let _delArmsByEffect: Stmt | undefined;
+let _updEffect: Stmt | undefined;
+let _updEffectEnabled: Stmt | undefined;
+let _updEffectFired: Stmt | undefined;
+let _lapseOnce: Stmt | undefined;
+let _sweepOnce: Stmt | undefined;
+let _insEffect: Stmt | undefined;
+let _insArm: Stmt | undefined;
+let _insCond: Stmt | undefined;
 
 const selEffects = () =>
   (_selEffects ??= db.prepare(
@@ -187,7 +187,7 @@ function conditionToRow(arm_id: number, position: number, c: Condition) {
 }
 
 export class EffectsRepo {
-  // --- Canonical dynamic surface (EFFECTS_DYNAMIC Stage 1) -----------------
+  // --- Canonical dynamic surface ------------------------------------------
 
   /** All rules reassembled as whole `Effect` objects (trigger + arms + conditions). */
   getAll(): Effect[] {
@@ -214,8 +214,8 @@ export class EffectsRepo {
     replaceAll(effects || []);
   }
 
-  /** Rules WITH their stable row id + enabled flag, in the dynamic shape — the agent-facing view
-   *  (GET /state) so the assistant can reference a rule to disable/delete it. Unlike getAll() (runtime,
+  /** Rules WITH their stable row id + enabled flag, in the dynamic shape — the reader-facing view
+   *  (GET /state) so the reader can reference a rule to disable/delete it. Unlike getAll() (runtime,
    *  id-less) this keeps the id; unlike getNormalized() (flat, single-arm only) it keeps every arm. */
   summaries(): EffectSummary[] {
     return (selEffects().all() as EffectRow[]).map((er) => ({
@@ -353,15 +353,15 @@ export class EffectsRepo {
     this.add(flatToEffect(effect));
   }
 
-  // --- Legacy IEffect shim (denormalize-on-read / normalize-on-write) ------
+  // --- IEffect shim (denormalize-on-read / normalize-on-write) -------------
 
-  /** Mirrors the old JSONdb.get — denormalizes the stored rules to `IEffect[]`. */
+  /** Denormalizes the stored rules to `IEffect[]`. */
   get(key: string): IEffect[] | undefined {
     if (key !== "effects") return undefined;
     return denormalizeAll(this.getNormalized());
   }
 
-  /** Mirrors the old JSONdb.set — normalizes legacy rules, then stores them. */
+  /** Normalizes `IEffect` rules, then stores them. */
   set(key: string, effects: IEffect[], resolveCategory?: CategoryResolver): void {
     if (key !== "effects") return;
     this.setNormalized(normalizeAll(effects || [], resolveCategory));

@@ -1,6 +1,6 @@
-// A device's OWN state report (POST /device-value-set) must not wake the agent when the
+// A device's OWN state report (POST /device-value-set) must not read as a fresh device event when the
 // device runs a hub-side closed loop (the evap-cooler): coolerControl already governs its
-// fan/water, so its periodic temp/state reports are a chain the reactive agent stays blind
+// fan/water, so its periodic temp/state reports are a chain the reactive lane stays blind
 // to. The route stamps those reports `coveredByEffect` (drop-from-reaction / keep-in-memory,
 // PATTERN_LIFECYCLE §D2); every other device's report stays an honest, wake-eligible event.
 // Mock the side-effectful seams so node.class unit-builds in isolation.

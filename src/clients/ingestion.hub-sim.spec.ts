@@ -1,5 +1,5 @@
 /**
- * HUB_SIM backstop (docs/plans/DATA_INTEGRITY_FOUNDATION.md Phase 1, closes D1). A sim
+ * HUB_SIM backstop (docs/plans/DATA_INTEGRITY_FOUNDATION.md). A sim
  * hub must never reach the shared MQTT broker even when INGESTION_ENABLED leaks in true
  * from the real server/.env (dotenv loads from cwd; a sim hub launched via `cd server &&
  * HUB_SIM=1 ... exec node dist/index.js` sits in the real server/ dir). This is the

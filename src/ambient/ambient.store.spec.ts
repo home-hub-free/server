@@ -1,5 +1,5 @@
 /**
- * Ambient perception store — validation, clamping, TTL pruning. The agent's dynamic quiet-hours depend
+ * Ambient perception store — validation, clamping, TTL pruning. Consumers depend
  * on this map being honest (clamped 0..1) and FRESH (stale zones gone), so a dead producer can never
  * keep a room looking "awake".
  */

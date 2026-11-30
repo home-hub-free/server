@@ -6,7 +6,7 @@ jest.mock("../clients/ingestion", () => ({
   emitSensorEvent: jest.fn(),
   emitDeviceState: jest.fn(),
 }));
-// daily-events.handler pulls in the node.handler/v-assistant cycle; stub it.
+// daily-events.handler pulls in the node.handler/announcer cycle; stub it.
 jest.mock("../handlers/daily-events.handler", () => ({ dailyEvents: {} }));
 
 import { Node } from "./node.class";
@@ -20,7 +20,7 @@ beforeEach(() => emit.mockClear());
 describe("boolean sensor value normalization (#3)", () => {
   it("coerces a legacy numeric restored value to a real boolean", () => {
     const node = presence();
-    // Simulate a legacy DB record having seeded value=0.
+    // Simulate a DB record having seeded value=0.
     (node as any).value = 0;
     // Re-run the construction-time coercion by constructing fresh via loadRecord.
     Node.loadRecord = () => ({ value: 1 });

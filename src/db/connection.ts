@@ -5,10 +5,8 @@ import { applySchema } from "./schema";
 
 /**
  * Single shared SQLite connection for the hub's control-plane state (devices,
- * sensors, effects, assistant config). This replaces the per-file simple-json-db
- * stores. It is intentionally *local* to the hub: the control plane must keep
- * working even when the memory/LLM services are down — those are fed separately
- * through the (deferred) ingestion seam, never by pointing the hub at their DB.
+ * sensors, effects, settings). It is local to the hub on purpose: the control plane keeps working when the
+ * memory and LLM services are down.
  *
  * Path resolution:
  *  - HUB_DB_PATH overrides everything (used by tests / alt deployments).

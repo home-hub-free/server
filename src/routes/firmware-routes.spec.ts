@@ -2,7 +2,7 @@
  * GET /firmware/:category — per-chip OTA (docs/plans/ESP32C3_FIRMWARE.md):
  *   1. a chip-tagged request gets that chip's build, 304 when current;
  *   2. an untagged ESP8266 (the installed fleet) gets the esp8266 build, falling back
- *      to the legacy pre-chip slot;
+ *      to the category-level slot;
  *   3. an untagged ESP32-family core gets the category's one ESP32-family build;
  *   4. an image whose header names another chip is refused (409), never served —
  *      above all an ESP32 image to an ESP8266.
@@ -110,7 +110,7 @@ describe("GET /firmware/:category — per chip", () => {
     stage("motion/firmware.bin", esp8266Image("motion-legacy"));
     stage("motion/esp32c3/firmware.bin", idfImage(5, "motion-c3"));
     manifest({ motion: "20260704.2", "motion@esp32c3": "20261029.1" });
-    // No esp8266 build yet: the legacy slot, never the C3 one.
+    // No esp8266 build: the category-level slot, never the C3 one.
     expect(tagOf(get("motion", { esp8266: "20260601.1" }))).toBe("motion-legacy");
     expect(get("motion", { esp8266: "20260704.2" }).statusCode).toBe(304);
 
@@ -138,7 +138,7 @@ describe("GET /firmware/:category — per chip", () => {
   });
 
   it("refuses an image built for another chip instead of serving it", () => {
-    // A C3 build landed in the legacy slot of an ESP8266 category (e.g. an old `hub publish`).
+    // A C3 build landed in the category-level slot of an ESP8266 category.
     stage("light/firmware.bin", idfImage(5, "oops-c3"));
     manifest({ light: "20261029.9" });
     const res = get("light", { esp8266: "20260704.2" });

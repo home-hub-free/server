@@ -3,7 +3,7 @@ import moment from 'moment';
 import schedule from 'node-schedule';
 import { log, EVENT_TYPES } from '../logger';
 import { forecast, updateWeatherData } from './forecast.handler';
-import { assistant, VAssistantDB } from '../v-assistant/v-assistant.class';
+import { announcer, houseConfig } from '../announce/announcer';
 import { nodes, isStale } from './node.handler';
 
 export let dailyEvents: any = {
@@ -29,14 +29,13 @@ setInterval(() => {
 
 // Every 30 minutes interval. Exported so the tick is testable.
 //
-// The fetch MUST be absorbed here: Open-Meteo answering 503 (its 2026-09-20..29 outage) made
-// `updateWeatherData()` reject on this timer with nothing catching it, and Node turns an
-// unhandled rejection into a process exit — the hub died every 30 min for ten days (398
-// systemd restarts). Weather is a convenience, never a control-plane dependency: on failure
+// The fetch MUST be absorbed here: when Open-Meteo answers 503, an uncaught rejection of
+// `updateWeatherData()` on this timer becomes an unhandled rejection, which Node turns into
+// a process exit — the hub would die every 30 min. Weather is a convenience, never a control-plane dependency: on failure
 // we log, keep the last-good `forecast`, and let the next tick retry.
 export function weatherTick(): Promise<void> {
   return updateWeatherData().then(() => {
-    const houseData = VAssistantDB.get('houseData');
+    const houseData = houseConfig.get('houseData');
     const insideTempSensor = houseData && houseData.insideSensorTemperature;
     if (insideTempSensor) {
       const sensor = nodes.find((node) => node.id === houseData.insideSensorTemperature);
@@ -44,18 +43,18 @@ export function weatherTick(): Promise<void> {
       const currentHour = new Date().getHours();
       const outsideHotter = parseFloat(temperature) < forecast.hourlyTemperatures[currentHour];
       const outsideCooler = parseFloat(temperature) > forecast.hourlyTemperatures[currentHour];
-      if (outsideHotter && !assistant.tempDifferenceAnnouncements.outsideHotterThanInside) {
-        assistant.say('outside temperature is higher than inside temperature').then((spoke) => {
-          assistant.tempDifferenceAnnouncements.outsideHotterThanInside = spoke;
+      if (outsideHotter && !announcer.tempDifferenceAnnouncements.outsideHotterThanInside) {
+        announcer.say('outside temperature is higher than inside temperature').then((spoke) => {
+          announcer.tempDifferenceAnnouncements.outsideHotterThanInside = spoke;
           if (houseData.controlsCooling) {
-            assistant.toggleCoolingDevices(true);
+            announcer.toggleCoolingDevices(true);
           }
         });
-      } else if (outsideCooler && !assistant.tempDifferenceAnnouncements.outsideCoolerThanInside) {
-        assistant.say('ouside temperature is cooler than inside').then((spoke) => {
-          assistant.tempDifferenceAnnouncements.outsideCoolerThanInside = spoke;
+      } else if (outsideCooler && !announcer.tempDifferenceAnnouncements.outsideCoolerThanInside) {
+        announcer.say('ouside temperature is cooler than inside').then((spoke) => {
+          announcer.tempDifferenceAnnouncements.outsideCoolerThanInside = spoke;
           if (houseData.controlsCooling) {
-            assistant.toggleCoolingDevices(false);
+            announcer.toggleCoolingDevices(false);
           }
         });
       }
@@ -184,9 +183,9 @@ function cleanup() {
     sunset: {}
   };
 
-  // Natural reset of manual overrides (docs/EFFECTS_DYNAMIC.md §8/Stage 3): a user's
+  // Natural reset of manual overrides (docs/EFFECTS_DYNAMIC.md §8): a user's
   // manual control "wins" for the rest of the day, then automations resume the next day.
-  // Without this the lock — which dynamic effects now respect — would be permanent.
+  // Without this the lock — which dynamic effects respect — would be permanent.
   let released = 0;
   nodes.forEach((node) => {
     if (node.releaseManual()) released++;

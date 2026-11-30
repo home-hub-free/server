@@ -8,7 +8,7 @@ import { db } from "./connection";
  * and `treatment` records how the house should speak to them (tú / usted).
  *
  * Two writers share this surface: the dashboard (Settings → Household → Guests)
- * and reflex by voice ("Lupita es mi mamá", "a Lupita háblale de usted"); both go
+ * and the reader by voice ("Lupita es mi mamá", "a Lupita háblale de usted"); both go
  * through the /guests routes, so the capability stays mirrored across surfaces.
  */
 

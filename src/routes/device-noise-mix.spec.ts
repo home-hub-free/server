@@ -108,7 +108,7 @@ describe("POST /device-noise-mix (device curation, R3)", () => {
     // Untouched fields survive the merge (reconcileValueWrite, object-blob category).
     expect(res.body.value.volume).toBe(55);
     expect(res.body.value.noiseLevel).toBe(60);
-    // The write actually reached the device (legacySetUrl, step 5.3's encoder).
+    // The write actually reached the device (legacySetUrl's encoder).
     expect(axiosGet).toHaveBeenCalledWith(
       expect.stringContaining(`noiseLayers=${encodeURIComponent("-pink:45,rain:60")}`),
     );

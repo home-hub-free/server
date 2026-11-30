@@ -27,7 +27,7 @@ import { capturePrinterDeclare, notePrinterReport } from "./printer-routes";
 // Categories a blanket "apaga todas las luces" / "apaga todo en la sala" may sweep. Deliberately the
 // switchable + dimmable + positional actuators only: the cooler is excluded (it has its own
 // set_cooler + a temperature closed loop a flat on/off write would fight), and camera/sensors aren't
-// actuatable. The agent scopes a group call by zone and/or category; both omitted = every device here.
+// actuatable. The reader scopes a group call by zone and/or category; both omitted = every device here.
 const GROUP_CATEGORIES = new Set<NodeCategory>(["light", "door", "dimmable-light", "blinds"]);
 
 /** Map a group request value (a plain on/off, or a 0–100 level) onto what THIS category expects:
@@ -74,7 +74,7 @@ export function initDeviceRoutes(app: Express) {
     // A printer node also says which port its API listens on (printer-routes.ts).
     capturePrinterDeclare(node, request.body);
 
-    // Stage-3 shim: adopt self-described channels (or keep the synthesized schema).
+    // Adopt self-described channels (or keep the synthesized schema).
     applyDeclaredChannels(node, channels);
     assignNodeIp(id, request.ip);
 
@@ -88,12 +88,12 @@ export function initDeviceRoutes(app: Express) {
     // firmware artifact ships to the whole fleet (compile-time SAT_ZONE made every
     // voice-satellite claim the same room — replies then routed to the wrong
     // speaker); the dashboard-set zone is the truth and propagates within one
-    // declare heartbeat. Legacy firmwares ignore the body (HomeHubDevice::post
-    // only checks the status code), so this is a no-break change.
+    // declare heartbeat. Firmware that does not read the body (HomeHubDevice::post
+    // only checks the status code) is unaffected.
     response.send({ ok: true, zone: node.zone || null });
   });
 
-  // Dashboard / agent manually controls a device. Requires a logged-in user so
+  // The dashboard or the reader controls a device. Requires a logged-in user so
   // the action can be attributed (the ESP fleet never hits this route).
   app.post("/device-update", requireActor, (request, response) => {
     const node = findNode(request.body.id);
@@ -105,13 +105,13 @@ export function initDeviceRoutes(app: Express) {
         : "dashboard";
 
     // Attribute a dashboard write to the signed-in member so memory/LLM records
-    // *who* acted. Agent (llm/voice) writes carry their own provenance via source.
+    // *who* acted. Reader (llm/voice) writes carry their own provenance via source.
     const actor: EventMeta["actor"] =
       source === "dashboard" && request.user
         ? { id: request.user.id, name: request.user.displayName }
         : undefined;
 
-    // Accept either a whole-value write or a channel-addressed one (Stage 4).
+    // Accept either a whole-value write or a channel-addressed one.
     const channelKey = request.body.channel;
     const channelRole =
       channelKey != null ? (node.channels ?? []).find((c) => c.key === channelKey)?.role : undefined;
@@ -127,9 +127,9 @@ export function initDeviceRoutes(app: Express) {
       channelRole,
     });
 
-    // Manual lock held + no human behind this write (agent initiative, or an un-flagged gateway):
+    // Manual lock held + no human behind this write (the house's own initiative, or an un-flagged caller):
     // drop the actuation so the user's override wins, and log it. 409 makes "did not actuate"
-    // unambiguous so the agent can never read a normal node payload back as success.
+    // unambiguous so the caller can never read a normal node payload back as success.
     if (skip) {
       log(EVENT_TYPES.info, [`Skipped ${source} actuation of ${node.name} — manual lock held (agent initiative)`]);
       return response.status(409).send({ skipped: "manual-locked", id: node.id, name: node.name, manual: true });
@@ -182,7 +182,7 @@ export function initDeviceRoutes(app: Express) {
         const base = { id: n.id, name: n.name, zone: n.zone || undefined, category: n.category };
         // Per-node lock semantics (same policy as /device-update): an agent-initiative sweep
         // skips manually-locked devices instead of stomping them; a dashboard/user-command sweep
-        // bypasses + latches. Skips are reported (ok:false + skipped) so the agent doesn't claim them.
+        // bypasses + latches. Skips are reported (ok:false + skipped) so the reader doesn't claim them.
         const { skip, latch } = decideWritePolicy({ source, onBehalfOf, nodeManual: n.manual });
         if (skip) {
           log(EVENT_TYPES.info, [`Group: skipped ${source} actuation of ${n.name} — manual lock held`]);
@@ -207,9 +207,9 @@ export function initDeviceRoutes(app: Express) {
     });
   });
 
-  // Set / clear a device's `manual` lock explicitly — the agent's (and dashboard's) "go manual /
+  // Set / clear a device's `manual` lock explicitly — the reader's (and dashboard's) "go manual /
   // back to automatic" control. requireActor: same trusted-caller contract as /device-update. This
-  // is the graceful counterpart to the lock-respecting skip: the agent can take a device off manual
+  // is the graceful counterpart to the lock-respecting skip: the reader can take a device off manual
   // (then actuate) or hand it back, instead of silently stomping — or being silently blocked by — a
   // user override. Persisted (survives restart) and broadcast so the dashboard reflects the change.
   app.post("/device-manual", requireActor, (request, response) => {
@@ -329,7 +329,7 @@ export function initDeviceRoutes(app: Express) {
     persistNode(node);
     io.emit("device-update", clientData);
     // A closed-loop device (the evap-cooler) governs its own value, so its self-report is
-    // part of a chain the reactive agent stays blind to: stamp it `coveredByEffect` so the
+    // part of a chain the reaction plane stays blind to: stamp it `coveredByEffect` so the
     // wake path drops it (true source stays "device" → memory still mines the temps). See
     // deviceSelfReportMeta / CLOSED_LOOP_CATEGORIES.
     emitDeviceState(node.toClientData(), "device", deviceSelfReportMeta(node.category));

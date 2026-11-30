@@ -1,4 +1,4 @@
-// The manual-lock boundary for actuation writes. The agent reaches the hub through the same
+// The manual-lock boundary for actuation writes. The reader reaches the hub through the same
 // /device-update door as a dashboard user (manualTrigger, which bypasses all conditions), so the
 // only thing standing between an autonomous inference and a user's manual override is this policy:
 // "is there a human behind THIS write?" Dashboard/user-command writes win; agent-initiative writes

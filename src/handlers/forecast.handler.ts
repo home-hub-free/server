@@ -27,8 +27,8 @@ export interface IForecastData {
   isRising: boolean,
   hourlyTemperatures: number[],
   // Multi-day outlook (today + upcoming days) derived from Open-Meteo's `daily` block. One entry
-  // per day; index 0 is today. Empty until the first successful fetch. Lets the agent answer
-  // "weather for the week" from local state instead of a (useless) web_search.
+  // per day; index 0 is today. Empty until the first successful fetch. Lets the reader answer
+  // "weather for the week" from local state.
   dailyForecast: Array<{
     date: string,          // Open-Meteo local date "YYYY-MM-DD"
     minTemp: number,
@@ -71,7 +71,7 @@ export let forecast: IForecastData = {
 
 // Wall-clock of the last successful Open-Meteo fetch. null until the first success —
 // consumers (e.g. GET /state) use it to avoid feeding stale/empty forecast values into the
-// agent prompt when the API is unreachable.
+// reader's facts when the API is unreachable.
 export let weatherLastUpdated: Date | null = null;
 
 export function getDayTimeWord(): 'morning' | 'afternoon' | 'evening' {

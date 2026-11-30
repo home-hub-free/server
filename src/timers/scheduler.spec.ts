@@ -1,5 +1,5 @@
 // Scheduler firing logic + relative/absolute fire-time resolution, with the clock + sink injected
-// (no real interval, no Polly). Runs against the in-memory test DB via the shared repo.
+// (no real interval, no audio). Runs against the in-memory test DB via the shared repo.
 import { fireDue, resolveFireAt, planDelivery, personZone } from "./scheduler";
 import { TimersRepo, TimerRow } from "../db/timers.repo";
 import type { RoomDigest } from "../ambient/room-digest";

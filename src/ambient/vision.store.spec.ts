@@ -1,6 +1,6 @@
 /**
  * Vision perception store — validation, identity normalization, TTL pruning. The fused room-digest the
- * agent reads depends on this map being honest (no embeddings, classes constrained) and FRESH.
+ * reader reads depends on this map being honest (no embeddings, classes constrained) and FRESH.
  */
 import { recordVision, visionByZone, __resetVision } from "./vision.store";
 

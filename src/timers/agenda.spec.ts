@@ -1,4 +1,4 @@
-// Agenda read model (LOCAL_AGENDA): rows → dated occurrences in the calendar-service wire shape.
+// Agenda read model (LOCAL_AGENDA): rows → dated occurrences in the /events wire shape.
 import { eventAnnouncement, expandAgenda, parseWhen, relativeDay, rowMatchesOwner } from "./agenda";
 import type { TimerRow } from "../db/timers.repo";
 

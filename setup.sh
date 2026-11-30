@@ -3,8 +3,6 @@
 # Run on the target Ubuntu host from inside this directory (sudo-capable user):
 #   ./setup.sh
 # Idempotent. Builds the hub and registers it under systemd. No GPU/LLM involved.
-# The "emma" voice-assistant path stays dormant: it is gated on USER==='pi', and this unit runs as
-# the 'homehub' service user (AWS Polly / vcgencmd are not invoked on a generic host).
 set -euo pipefail
 
 SERVICE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -26,7 +24,7 @@ if ! id -u "$SERVICE_USER" >/dev/null 2>&1; then
   sudo useradd --system --no-create-home --home-dir "$SERVICE_DIR" --shell /usr/sbin/nologin "$SERVICE_USER"
 fi
 
-[[ -f "$SERVICE_DIR/.env" ]] || warn "No .env present — the hub runs with defaults (port $PORT is hardcoded). Add one for Google Calendar / assistant config if needed."
+[[ -f "$SERVICE_DIR/.env" ]] || warn "No .env present — the hub runs with defaults (port $PORT is hardcoded). Add one for ingestion / service-token config if needed."
 
 log "Installing dependencies (npm ci)"
 ( cd "$SERVICE_DIR" && { npm ci || npm install; } )

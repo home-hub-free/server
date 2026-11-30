@@ -10,7 +10,8 @@ if (!fs.existsSync('./src/sounds/speech/')) {
   fs.mkdirSync('./src/sounds/speech/');
 }
 
-export const VAssistantDB = new ConfigRepo();
+/** The house's small key/value settings (`kv_config`: houseData, zones). */
+export const houseConfig = new ConfigRepo();
 
 interface ISpeechPromise {
   text: string,
@@ -18,51 +19,29 @@ interface ISpeechPromise {
   reject: (reason?: any) => void
 }
 
-class VAssistant {  
+/**
+ * The hub's announce sink: one place every spoken line of the hub goes through (timers and reminders, the morning
+ * brief, printer reports, the weather tick). A line with a zone is handed to the satellite of that room
+ * (`SATELLITE_AUDIO_URL`, the voice flow's `/satellite-announce`); a line with no zone, or with no transport
+ * configured, is synthesized and played on the box's own speaker, one at a time.
+ */
+class Announcer {
 
   public tempDifferenceAnnouncements = {
     outsideHotterThanInside: false,
     outsideCoolerThanInside: false,
   }
 
-  public latestSpeeches = [];
-
   private speechQueue: ISpeechPromise[] = [];
-  private allowedSpeakTimeRanges = [];
-  /**
-   * 
-   * @param allowedSpeakTimeRange Time range where the v-assistant is not allowed to give speecj
-   * anouncements
-   * formatted as [HH:MM-HH:MM, ...]
-   */
-  constructor(allowedSpeakTimeRanges?: string[]) {
-    this.allowedSpeakTimeRanges = allowedSpeakTimeRanges;
-  }
 
   /**
-   * Handles the creating of the speech and queue (if necessary) for v-assistant's voice
-   * @param text Text that will be read out-loud
-   * @param force Force speech ignoring allowedSpeakTimeRanges validations
-   * @param zone Optional target zone (PERCEPTION_TO_AGENT_PLAN §3.5). When a zone is given AND a
-   *   satellite audio transport is configured (SATELLITE_AUDIO_URL — the node-red `satellite_audio`
-   *   handoff), the line is spoken in THAT room instead of on the box. Until the satellite HW lands, a
-   *   zoned line with no transport configured falls back to the box speaker (the zone is honored as far
-   *   as software can today). This is the one zone-aware announce sink BOTH the agent's say/ask_user and
-   *   the timer scheduler route through.
-   * @param expectReply The line is a QUESTION to the user (the agent's ask_user): the satellite that
-   *   plays it should open its mic for the answer afterwards — no wake name needed (follow-up listen,
-   *   docs/VOICE_SATELLITE.md §4). Only meaningful with a zoned satellite delivery; the box-speaker
-   *   fallback ignores it (the box has no per-zone mic gate to arm).
+   * @param text what to say
+   * @param _force kept for callers; every line is spoken
+   * @param zone the room to say it in (its satellite), when given
+   * @param expectReply the line is a question: the satellite opens its mic for the answer after it plays
+   *   (docs/VOICE_SATELLITE.md); ignored on the box speaker
    */
-  say(text: string, force?: boolean, zone?: string | null, expectReply?: boolean): Promise<boolean> {
-
-    if (!this.isAllowedToSpeak() && !force) return Promise.resolve(false);
-
-    this.latestSpeeches.push(new Date().toLocaleDateString() + ' ' + new Date().toLocaleTimeString() + (zone ? ` [${zone}]` : '') + ' ' + text);
-    if (this.latestSpeeches.length > 10) {
-      this.latestSpeeches.shift();
-    }
-
+  say(text: string, _force?: boolean, zone?: string | null, expectReply?: boolean): Promise<boolean> {
     if (zone && process.env.SATELLITE_AUDIO_URL) {
       return this.routeZonedAnnounce(text, zone, !!expectReply);
     }
@@ -83,8 +62,7 @@ class VAssistant {
   /**
    * Speak a line in a specific room via the satellite audio transport (the node-red `satellite_audio`
    * handoff at SATELLITE_AUDIO_URL). Best-effort + fire-and-forget like the rest of the announce path —
-   * a failed handoff resolves false rather than throwing. The physical per-zone speaker is out of scope
-   * here (the satellite HW); this plumbs the zone to that transport.
+   * a failed handoff resolves false rather than throwing.
    */
   private routeZonedAnnounce(text: string, zone: string, expectReply = false): Promise<boolean> {
     // Node 18+ global fetch (server tsconfig lib doesn't declare it — reach it off globalThis).
@@ -139,52 +117,12 @@ class VAssistant {
       })
       .catch((err) => {
         // tts-service down or stub-503'd: drop the utterance, drain the queue.
-        console.error('[v-assistant] tts-service failed:', err?.message || err);
+        console.error('[announce] tts-service failed:', err?.message || err);
         this.speechQueue.shift();
         promise.resolve(false);
         if (this.speechQueue.length) this.playQueue();
       });
   }
-
-  private isAllowedToSpeak() {
-    return true;
-    if (this.allowedSpeakTimeRanges.length === 0) {
-      return true;
-    }
-
-    let validCount = 0;
-    let now = new Date();
-
-    this.allowedSpeakTimeRanges.forEach((range) => {
-      let ranges = range.split('-');
-      let from: Date = this.parseTimeStringToDate(ranges[0]);
-      let to: Date = this.parseTimeStringToDate(ranges[1]);
-
-      const laterThanRangeStart = now.getTime() >= from.getTime();
-      const earlierThanRangeEnd = now.getTime() <= to.getTime();
-      if (laterThanRangeStart && earlierThanRangeEnd) {
-        validCount++;
-      }
-
-      return validCount > 0
-    });
-  }
-
-  private parseTimeStringToDate(time: string): Date {
-    let date = new Date();
-    let splitTime = time.split(':');
-    let hours = parseInt(splitTime[0]);
-    let minutes = 0;
-
-    if (splitTime.length == 2) {
-      minutes = parseInt(splitTime[1]);
-    } 
-
-    date.setHours(hours);
-    date.setMinutes(minutes);
-
-    return date;
-  }
 }
 
-export const assistant = new VAssistant(['7:00-23:59']);
+export const announcer = new Announcer();

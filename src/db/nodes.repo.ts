@@ -1,8 +1,7 @@
 import { db } from "./connection";
 
 /**
- * The unified node store (Stage 4) — replaces the separate devices/sensors repos.
- * Same get/set/all/delete surface; the whole record (incl. its channel schema) is
+ * The node store. A get/set/all/delete surface; the whole record (incl. its channel schema) is
  * stored verbatim as JSON, with name/category/zone/unit surfaced as generated
  * columns for the memory/LLM layer (see schema.ts).
  */

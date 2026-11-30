@@ -15,13 +15,11 @@ import { log, EVENT_TYPES } from "../logger";
  *   POST   /agenda                                  create an event/reminder (auth: member or service token)
  *   PATCH  /agenda/:id                              edit (auth)
  *   DELETE /agenda/:id                              remove (auth) — cancels the row, occurrences vanish
- *   GET    /events?from&to&within_days&owner        calendar-service-COMPATIBLE read ({ok, events, sources})
- *                                                   so reflex's calendar executor + the morning brief only
- *                                                   need CALENDAR_URL pointed at the hub — no code change.
+ *   GET    /events?from&to&within_days&owner        flat dated read ({ok, events, sources}) for the morning brief.
  *   GET    /sources                                 compat: the one local calendar ("casa"), kind personal.
  *
- * Writes are gated by `requireAuth` like every other dashboard config mutation (the reflex service token
- * satisfies it too, so a deterministic voice write lane can land later without a route change).
+ * Writes are gated by `requireAuth` like every other dashboard config mutation (the service token
+ * satisfies it too, so the reader can write by voice).
  * Mutations + scheduler fires raise `agenda-update` on the dashboard socket so the calendar view refreshes.
  */
 export const AgendaDB = new TimersRepo();
@@ -154,7 +152,7 @@ export function initAgendaRoutes(app: Express) {
     res.send({ ok: true, from: fmtLocalDate(win.from), to: fmtLocalDate(win.to), items: readAgenda(win.from, win.to, owner, now) });
   });
 
-  // calendar-service-compatible read (reflex `readEvents`, brief `calendarEvents`).
+  // Flat dated read (brief `calendarEvents`).
   app.get("/events", (req: Request, res: Response) => {
     const now = new Date();
     const win = windowFromQuery(req.query as Record<string, any>, now);

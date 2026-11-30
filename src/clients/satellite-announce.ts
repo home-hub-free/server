@@ -5,10 +5,9 @@ import { EVENT_TYPES, log } from "../logger";
  * Zone-targeted announce client — SATELLITE_VOLUME_FEEDBACK's transport
  * (docs/plans/SATELLITE_VOLUME_FEEDBACK.md).
  *
- * POSTs directly to the existing Node-RED `/satellite-announce` handoff
- * (`SATELLITE_AUDIO_URL`) already live for the timer scheduler and the agent's
- * `say`/`ask_user` path (see v-assistant.class.ts `routeZonedAnnounce`). Deliberately
- * NOT `assistant.say()`: that call falls back to the BOX speaker when the transport is
+ * POSTs directly to the Node-RED `/satellite-announce` handoff
+ * (`SATELLITE_AUDIO_URL`) the timer scheduler and the announce sink use (see announce/announcer.ts `routeZonedAnnounce`). Deliberately
+ * NOT `announcer.say()`: that call falls back to the BOX speaker when the transport is
  * unset, which is wrong here — a satellite volume cue must never play on the box.
  *
  * No-op unless `SATELLITE_AUDIO_URL` is set — same default-off posture as the

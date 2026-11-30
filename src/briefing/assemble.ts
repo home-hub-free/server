@@ -6,12 +6,11 @@
  *
  * Pure over injected fetchers so tests need neither a calendar backend nor Open-Meteo. The
  * default fetchers read the hub's OWN agenda table in-process (LOCAL_AGENDA — the household
- * calendar lives on the box; the Google calendar-service path is retired) and the in-process
+ * calendar lives on the box) and the in-process
  * forecast cache (no loopback HTTP for /weather).
  *
- * The `calendarSources` personal-source gate survives from the Google era (a member with no
- * linked calendar must never be briefed from the family one); with the local agenda every
- * member has the one local calendar, so the default fetcher always reports a personal source
+ * The `calendarSources` gate requires a personal source; every member has the one local
+ * calendar, so the default fetcher always reports one
  * and person-targeting happens per row (house-wide rows + rows for this member).
  */
 import { log, EVENT_TYPES } from "../logger";
@@ -62,7 +61,7 @@ export async function assembleBrief(
   const sources = await f.calendarSources(ownerId);
   if (!sources.some((s) => s?.kind === "personal")) return null;
   const events = await f.calendarEvents(ownerId, dateISO);
-  // calendar-service concatenates per-calendar (personal, then work, …) — merge chronologically
+  // merge chronologically
   // so the spoken brief follows the day. ISO strings compare lexicographically.
   events.sort((a, b) => (a.start || "").localeCompare(b.start || ""));
   const weather = await f.weather().catch(() => null);
@@ -76,8 +75,7 @@ function fmtTime(iso: string): string {
   return `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
-/** One spoken clause per event. A busy-block (title stamped "Busy" by calendar-service for a
- *  freeBusyReader share) reads as an "ocupado" time range — WHEN without WHAT, mirroring the
+/** One spoken clause per event. A busy-block (title "Busy") reads as an "ocupado" time range — WHEN without WHAT, mirroring the
  *  busy-only stance. */
 function eventClause(e: BriefEvent): string {
   const busy = e.title.trim().toLowerCase() === "busy";
@@ -129,8 +127,7 @@ export function buildBriefText(
 // ── default (production) fetchers ────────────────────────────────────────────────────────────
 
 /**
- * LOCAL_AGENDA (2026-10-18): the calendar is the hub's own agenda table now — no HTTP, no
- * calendar-service, nothing leaves the box. Every member has the one local calendar (so the
+ * LOCAL_AGENDA: the calendar is the hub's own agenda table — no HTTP, nothing leaves the box. Every member has the one local calendar (so the
  * personal-source gate always passes); the day's events are the house-wide rows plus the ones
  * targeted at this person (by id or display name).
  */

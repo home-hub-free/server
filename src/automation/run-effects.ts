@@ -4,7 +4,7 @@ import { computeActions, defaultTimeResolver } from "./dynamic-evaluate";
 
 /**
  * The orchestration seam between the pure dynamic evaluator and the live node registry
- * (EFFECTS_DYNAMIC Stage 1). Kept pure — the registry is injected as `getNode` — so it's
+ * (docs/EFFECTS_DYNAMIC.md). Kept pure — the registry is injected as `getNode` — so it's
  * testable off the live box. The caller applies the returned actions (the only side
  * effect) by calling `setChannel()` on each target node.
  *
@@ -19,7 +19,7 @@ export interface NodeView {
   value: any;
   /** True when a user has manually grabbed the wheel (the `manual` lock). Effect
    * actuations skip a locked target — the user wins until the next natural reset
-   * (docs/EFFECTS_DYNAMIC.md §8/Stage 3). */
+   * (docs/EFFECTS_DYNAMIC.md §8). */
   manual?: boolean;
 }
 
@@ -53,7 +53,7 @@ export function computeSetActions(
 }
 
 /**
- * The time-trigger counterpart (EFFECTS_DYNAMIC Stage 2): evaluate every effect whose
+ * The time-trigger counterpart: evaluate every effect whose
  * `time` trigger fired at `at`. Same evaluator, same change-guard — the only difference
  * is the event shape. `resolveTime` is injected so arm conditions can resolve solar refs.
  */
@@ -77,7 +77,7 @@ function readerOver(getNode: (nodeId: string) => NodeView | undefined): ChannelR
   };
 }
 
-/** Drop any action whose target node holds the `manual` lock — the user wins (Stage 3).
+/** Drop any action whose target node holds the `manual` lock — the user wins.
  * Applies uniformly to sensor- and time-triggered effects, so override semantics are
  * consistent across both. An unknown target is not locked, so it stays (the apply step
  * is where a missing node no-ops). */

@@ -14,17 +14,17 @@ import { log, EVENT_TYPES } from "../logger";
  * Store layout (populated by `./hub publish`):
  *   server/firmware/manifest.json                  { "<category>@<chip>": "<version>", ... }
  *   server/firmware/<category>/<chip>/firmware.bin one build per chip
- *   server/firmware/<category>/firmware.bin        legacy pre-chip slot, manifest key "<category>"
+ *   server/firmware/<category>/firmware.bin        category-level slot, manifest key "<category>"
  *
- * One category can have units on several chips (an ESP8266 fleet and new ESP32-C3
+ * One category can have units on several chips (an ESP8266 fleet and ESP32-C3
  * boards), so builds are kept per chip (docs/plans/ESP32C3_FIRMWARE.md). The
- * requester's chip is `?chip=` (the core sends it since 2026-10-29); without it, an
+ * requester's chip is `?chip=` (the firmware core sends it); without it, an
  * x-ESP8266-version header means esp8266 and anything else is an older ESP32-family
  * core of unknown chip:
- *  - known chip → that chip's build; an esp8266 with no per-chip build yet falls back
- *    to the legacy slot (the legacy slots of ESP8266 categories hold ESP8266 builds);
+ *  - known chip → that chip's build; an esp8266 with no per-chip build falls back
+ *    to the category-level slot (those slots of ESP8266 categories hold ESP8266 builds);
  *  - unknown → the category's one ESP32-family build if it has exactly one, else the
- *    legacy slot. Never a C3 by construction: every C3 firmware sends `chip`.
+ *    category-level slot. Never a C3 by construction: every C3 firmware sends `chip`.
  * Whatever is picked must match the requester by its image header (see imageChip):
  * an ESP32 rejects a foreign image itself, but an ESP8266 would flash it and need a
  * USB reflash, so a mismatch is refused with 409 instead of served.

@@ -5,7 +5,7 @@
  * vision-service. A malformed block must not throw into the hot declare path.
  */
 // Mock the side-effectful seams so a Node unit-builds in isolation (same pattern as
-// node.cooler.spec). Mocking daily-events.handler also breaks the v-assistant →
+// node.cooler.spec). Mocking daily-events.handler also breaks the announcer →
 // node.handler import cycle that would otherwise crash the suite at load.
 jest.mock("../handlers/websockets.handler", () => ({ io: { emit: jest.fn() } }));
 jest.mock("../clients/ingestion", () => ({ emitSensorEvent: jest.fn(), emitDeviceState: jest.fn() }));

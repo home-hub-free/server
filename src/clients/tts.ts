@@ -1,10 +1,9 @@
 /**
  * Hub → tts-service client.
  *
- * Replaces the AWS Polly call site in v-assistant. POSTs plain text to
- * `tts-service /tts` (Fish Speech 1.5, Mexican-Spanish reference by default) and
+ * POSTs plain text to `tts-service /tts` (Ming-3.0-tts, the house voice) and
  * streams the WAV bytes to disk so play-sound can play them through the
- * existing audio sink.
+ * box's audio sink.
  *
  * - Plain text only (no emotion/prosody tags); tone comes from the reference.
  * - Default reference is the service-side `mx-default.wav`; override per call

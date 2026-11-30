@@ -1,8 +1,7 @@
 /**
- * GET /state — single-shot home snapshot for the LLM agent runtime.
+ * GET /state — single-shot home snapshot for the reader.
  *
- * The agent (in llm-gateway / a separate runtime) pulls this every time it's
- * about to think: it grounds the LLM in the live, authoritative control-plane
+ * The reader (nlu/move/house.py) pulls this when it needs the house: it grounds the LLM in the live, authoritative control-plane
  * truth (devices, sensors, automations, time-of-day) without making the LLM
  * stitch together /get-devices + /get-sensors + /get-effects + a clock.
  *
@@ -42,7 +41,7 @@ interface SensorSnap {
 }
 
 // Local ISO-8601 with offset (e.g. 2026-06-22T15:56:15-06:00). Unlike Date.toISOString() (always
-// UTC "Z"), this matches dayPart/hour — which are local (getHours) — so the agent never sees a
+// UTC "Z"), this matches dayPart/hour — which are local (getHours) — so the reader never sees a
 // UTC timestamp paired with a local hour.
 function localISO(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -60,8 +59,8 @@ function localISO(d: Date): string {
 // classification, and state-routes.ts importing speak-gain.ts (for the `ambient` map's speakGain
 // field, below) means speak-gain.ts importing dayPart back out of THIS file would be circular.
 
-// Compact outdoor-weather block for the agent prompt. Returns null until the first
-// successful Open-Meteo fetch (API unreachable at boot) so the agent never reasons over
+// Compact outdoor-weather block for the reader. Returns null until the first
+// successful Open-Meteo fetch (API unreachable at boot) so the reader never reasons over
 // the zero-filled default forecast. hourlyTemperatures and moon times are intentionally
 // dropped — too verbose / low-signal for the prompt.
 function weatherSnap() {
@@ -78,7 +77,7 @@ function weatherSnap() {
     rising: forecast.isRising,
     sunrise: astro.sunrise ? localISO(astro.sunrise) : null,
     sunset: astro.sunset ? localISO(astro.sunset) : null,
-    // Multi-day outlook (today + upcoming) so the agent can answer "weather for the week" from
+    // Multi-day outlook (today + upcoming) so the reader can answer "weather for the week" from
     // local state. Compact per-day shape (date + low/high + description); index 0 is today.
     daily: (forecast.dailyForecast || []).map((d) => ({
       date: d.date,
@@ -144,26 +143,24 @@ export function initStateRoutes(app: Express): void {
       zones,
       devices: deviceSnaps,
       sensors: sensorSnaps,
-      // Dynamic shape WITH each rule's id + enabled flag, so the agent can name one to disable/delete
-      // (manage_effect). Replaces the old flat, id-less view — /state is agent-only, so no other
-      // consumer depends on the legacy shape (the dashboard uses /get-effects*).
+      // Dynamic shape WITH each rule's id + enabled flag, so the reader can name one to disable/delete
+      // (the dashboard uses /get-effects*).
       effects: EffectsDB.summaries(),
       weather: weatherSnap(),
       // Per-zone ambient perception digest (satellite volume/activity). Fresh zones only (TTL-pruned).
       // Empty {} until a producer pings POST /ambient. Each entry also carries `speakGain` (additive) —
       // the ADAPTIVE_SPEAK_VOLUME plan's per-zone reply-volume multiplier; Node-RED's delivery seam is
-      // the consumer (Phase 2). `rooms` below is additive too.
+      // the consumer. `rooms` below is additive too.
       ambient: ambientWithGain(now.getTime()),
       // FUSED per-zone world-model (PERCEPTION_TO_AGENT_PLAN §3.1): camera roster (who/how-many) + ambient
-      // (activity/noise) + PIR (fallback occupancy), reconciled into one digest the agent renders into
-      // "Who's around". Only zones with a fresh source appear. See ambient/room-digest.ts.
+      // (activity/noise) + PIR (fallback occupancy), reconciled into one "who's around" digest. Only zones with a fresh source appear. See ambient/room-digest.ts.
       rooms: liveRooms(now.getTime()),
     });
   });
 
   // Producer seam for ambient perception: the voice satellites (room volume/noise) and, later, the
   // camera world-model (occupancy/activity) POST a per-zone digest here. Ephemeral + best-effort (TTL,
-  // never persisted) — a reporting route like the ESP fleet's, so it stays open (no auth). The agent
+  // never persisted) — a reporting route like the ESP fleet's, so it stays open (no auth). The reader
   // reads the aggregate back inside GET /state. See ambient.store.ts.
   app.post("/ambient", (req, res) => {
     const digest = recordAmbient(req.body ?? {});
@@ -175,7 +172,7 @@ export function initStateRoutes(app: Express): void {
   });
 
   // Per-zone occupancy derived from the presence/motion sensors — a clean "who/what is where" the
-  // agent can read directly instead of inferring it from raw sensor rows. A zone is `occupied` when
+  // reader can read directly instead of inferring it from raw sensor rows. A zone is `occupied` when
   // ANY of its presence/motion sensors reads true. Sensors with no zone are grouped under "(unzoned)".
   app.get("/presence", (req, res) => {
     const zoneParam = typeof req.query.zone === "string" ? req.query.zone.trim().toLowerCase() : undefined;
@@ -199,9 +196,9 @@ export function initStateRoutes(app: Express): void {
     res.json({ ok: true, vision: digest });
   });
 
-  // Fused per-zone "who's around" world-model — the agent's `who_is_present` tool reads THIS instead of
+  // Fused per-zone "who's around" world-model — the reader reads THIS instead of
   // raw PIR, so it can answer "Juan y alguien que no reconozco", not just "occupied" (PERCEPTION_TO_AGENT
-  // _PLAN §3.1/Phase 2). Camera roster (who/how-many) ⊕ ambient (activity/noise) ⊕ PIR (fallback
+  // _PLAN §3.1). Camera roster (who/how-many) ⊕ ambient (activity/noise) ⊕ PIR (fallback
   // occupancy). Degrades to PIR-only occupancy when no camera covers a zone. Pass ?zone= for one room
   // (then `occupied` is a definitive boolean — an absent zone means nobody there).
   app.get("/rooms", (req, res) => {

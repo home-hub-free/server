@@ -1,8 +1,7 @@
 import { computeCoolerUpdates } from "./cooler-controller";
 
-// Golden tests for the cooler hysteresis (Stage 4c), ported from the legacy
-// applyEvapCoolerEffects. One deliberate divergence: the unit probe measures the
-// OUTLET air (it used to sit outside), so the water HOLD no longer requires
+// Golden tests for the cooler hysteresis. The unit probe measures the
+// OUTLET air, so the water HOLD does not require
 // unit ≥ target — a cold outlet means the pump is working, not that it should stop.
 describe("computeCoolerUpdates (evap-cooler hysteresis)", () => {
   const base = { target: 25, roomTemp: 25, unitTemp: 25, fan: false, water: false };

@@ -20,5 +20,4 @@ REFACTOR.md
 .npm/
 
 # Go toolchain caches (stray HOME=./ go builds)
-/go/
 /.config/

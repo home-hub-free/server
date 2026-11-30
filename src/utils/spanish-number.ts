@@ -2,9 +2,9 @@
  * Spanish number-to-words — 0–100 integers only, deterministic (no LLM).
  *
  * Built for SATELLITE_VOLUME_FEEDBACK (docs/plans/SATELLITE_VOLUME_FEEDBACK.md): the
- * spoken confirmation template is `Volumen al <n> por ciento.`, and Fish Speech reads
+ * spoken confirmation template is `Volumen al <n> por ciento.`, and the TTS reads
  * digit strings unreliably ("45" doesn't reliably come out as "cuarenta y cinco"). A
- * fixed template needs a fixed, testable mapping — not reflex's LLM verbalizer, which
+ * fixed template needs a fixed, testable mapping — not an LLM, which
  * is the wrong layer for a string that never varies.
  *
  * Spanish number words below 100 are irregular enough to need a real table:

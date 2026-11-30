@@ -1,5 +1,5 @@
 /**
- * /agenda CRUD + the calendar-service-compatible /events read (LOCAL_AGENDA). Same handlers-off-a-fake-app
+ * /agenda CRUD + the /events read (LOCAL_AGENDA). Same handlers-off-a-fake-app
  * harness as effects-routes.spec.ts; AgendaDB is the real repo against the in-memory test db, so this
  * exercises route + repo + recurrence expansion together.
  */
@@ -109,7 +109,7 @@ describe("GET /agenda + GET /events", () => {
     expect(mine.body.sources[0]).toMatchObject({ kind: "personal", writable: true });
   });
 
-  it("/events with `from` alone pins one day and carries the calendar-service shape", () => {
+  it("/events with `from` alone pins one day and carries the events wire shape", () => {
     const day = ymd(tomorrow());
     call("POST", "/agenda", { kind: "event", title: "Dentista", start: `${day}T09:30`, end: `${day}T10:00` });
     const res = call("GET", "/events", {}, { from: day });

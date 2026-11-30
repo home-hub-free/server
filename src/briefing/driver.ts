@@ -13,12 +13,9 @@
  * The trigger is FIRST presence: one evaluation latches the person for the day (persisted in
  * kv_config so a hub restart mid-morning doesn't re-brief), even when the calendar was empty —
  * no re-polling all morning, no retro-brief for events added later. Only an assembly FAILURE
- * (calendar-service unreachable) leaves the person unlatched so the next tick retries.
+ * (calendar read failed) leaves the person unlatched so the next tick retries.
  *
- * Governance note (§3.6 divergence): the proactive-speech governor lives in the llm-gateway and
- * has no budget API the hub can call — the timer scheduler's announcements bypass it for the
- * same reason. The brief's window + once-per-day latch + calendar self-gate are its governance;
- * folding hub-side announcements into the gateway budget is a (deferred) cross-service seam.
+ * Governance: the brief's window + once-per-day latch + calendar self-gate are its governance.
  *
  * Mirrors timers/scheduler.ts: pure decision helpers (clock/rooms/prefs injected) + an interval.
  */
@@ -44,7 +41,7 @@ export interface BriefPrefs {
   briefMinDwellS?: number;
 }
 
-// Same bar the gateway's prompt lane applies to a vision identity (AGENT_IDENTITY_CONF_MIN).
+// Minimum confidence for a vision identity.
 const IDENTITY_CONFIDENCE_MIN = Number(process.env.BRIEF_IDENTITY_CONF_MIN ?? 0.6);
 const WINDOW_START = process.env.BRIEF_WINDOW_START ?? "05:00";
 const WINDOW_END = process.env.BRIEF_WINDOW_END ?? "11:00";
@@ -192,7 +189,7 @@ export async function runBriefTick(now: Date, deps: BriefTickDeps): Promise<void
     try {
       facts = await assembleBrief(user.id, today, deps.fetchers);
     } catch (err: any) {
-      // calendar-service unreachable — leave unlatched; the next tick retries.
+      // calendar read failed — leave unlatched; the next tick retries.
       log(EVENT_TYPES.error, [`[brief] assembly failed for ${user.id}:`, err?.message ?? String(err)]);
       continue;
     }
@@ -228,10 +225,10 @@ function defaultQuietNote(user: PublicUser, text: string): void {
 }
 
 /** Speak through the hub's zone-aware announce sink — lazily required so tests/CLIs needn't load
- *  Polly/play-sound (same pattern as the timer scheduler's defaultAnnounce). */
+ *  play-sound (same pattern as the timer scheduler's defaultAnnounce). */
 function defaultAnnounce(text: string, zone?: string | null): void {
-  const { assistant } = require("../v-assistant/v-assistant.class");
-  assistant.say(text, true, zone ?? undefined).catch(() => {});
+  const { announcer } = require("../announce/announcer");
+  announcer.say(text, true, zone ?? undefined).catch(() => {});
 }
 
 let handle: NodeJS.Timeout | null = null;

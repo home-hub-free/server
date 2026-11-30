@@ -1,7 +1,7 @@
 // WMO weather interpretation codes (worldwide), as returned by Open-Meteo's `weather_code`.
 // https://open-meteo.com/en/docs — "WMO Weather interpretation codes (WW)".
 // We map each code to a short English sentence in the assistant's existing declarative tone
-// (it is both spoken aloud by the VAssistant forecast and surfaced to the LLM agent via /state).
+// (it is surfaced to the reader via /state).
 // Codes Open-Meteo can emit are listed; unknown codes fall back via describeWeatherCode().
 export const WMO_WEATHER: Record<number, string> = {
   0: "Today will be most likely clear",

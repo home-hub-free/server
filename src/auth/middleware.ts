@@ -7,11 +7,11 @@ import { usersRepo, PublicUser } from "../db/users.repo";
  * authenticated (firmware has no token), so these guards are applied per-route to
  * dashboard mutations only — device/sensor reporting routes stay open.
  *
- * Trusted internal services (the llm-gateway agent, the hub's own scheduler) are
+ * Trusted internal services (the reader, the listen service, the hub's own scheduler) are
  * not human users with a session, so they authenticate with a shared secret in
  * `HUB_SERVICE_TOKEN` presented as the `X-Hub-Service-Token` header. When that env
- * is set, the agent MUST present it; when unset we fall back to trusting the
- * request body's `source` field (the original, spoofable-but-LAN-only behaviour).
+ * is set, the caller MUST present it; when unset we fall back to trusting the
+ * request body's `source` field (spoofable, LAN-only).
  */
 
 const SERVICE_TOKEN = process.env.HUB_SERVICE_TOKEN || "";
@@ -78,14 +78,14 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
 
 /**
  * For the shared actuation route (`/device-update`): a *dashboard* write must be
- * a logged-in member (so we can attribute it), but the llm-gateway agent and the
+ * a logged-in member (so we can attribute it), but the reader and the
  * hub's own scheduler are trusted internal callers and must not be blocked by login.
  * Attaches `req.user` when a session is present so the actor can still be recorded.
  *
  * Internal callers authenticate with the `X-Hub-Service-Token` shared secret. As a
  * migration fallback, when `HUB_SERVICE_TOKEN` is unset we still trust an
  * `llm|voice|system` `source` in the body (the original behaviour), so enabling the
- * token is a no-break opt-in: set the env + have the gateway send the header.
+ * token is a no-break opt-in: set the env + have the caller send the header.
  */
 export function requireActor(req: Request, res: Response, next: NextFunction): void {
   const user = usersRepo.resolveSession(readToken(req));

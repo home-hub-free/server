@@ -2,7 +2,7 @@
  * Agenda read model (LOCAL_AGENDA) — expands the `timers` rows (events + reminders, with their
  * recurrence) into dated OCCURRENCES for a window, in the wire shape both consumers already speak:
  *   - the dashboard Agenda view (GET /agenda),
- *   - reflex's calendar read + the morning brief (GET /events — the calendar-service `Event` shape:
+ *   - the morning brief (GET /events — the `Event` shape:
  *     `{id,title,start,end,all_day,calendar,day}` with LOCAL-naive ISO starts like "2026-07-03T09:00").
  * Pure over the rows + a clock so it's unit-testable without the DB.
  */
@@ -36,7 +36,7 @@ export interface Occurrence {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
-/** Local-naive ISO minute ("YYYY-MM-DDTHH:MM") — the calendar-service wire convention. */
+/** Local-naive ISO minute ("YYYY-MM-DDTHH:MM") — the /events wire convention. */
 export function fmtLocal(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
@@ -47,7 +47,7 @@ export function fmtLocalDate(d: Date): string {
 
 const WEEKDAY = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
 
-/** "hoy"/"mañana"/"pasado mañana"/weekday for 3–6 days out; "" otherwise (mirrors calendar-service). */
+/** "hoy"/"mañana"/"pasado mañana"/weekday for 3–6 days out; "" otherwise. */
 export function relativeDay(start: Date, now: Date): string {
   const midnight = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const days = Math.round((midnight(start) - midnight(now)) / 86_400_000);

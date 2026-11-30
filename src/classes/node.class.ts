@@ -20,17 +20,14 @@ import {
 import { scheduleVolumeAnnounce } from "../automation/volume-announce";
 
 /**
- * Node — the unified entity merging the legacy `Device` and `Sensor` classes
- * (Stage 4a, see docs/DATA_CONTRACTS.md). One class; the actuator-vs-sensor
- * distinction lives per-channel (`role`). Behaviour is a faithful 1:1 port of the
- * two old classes:
+ * Node — the one entity for every device and sensor (see docs/DATA_CONTRACTS.md).
+ * One class; the actuator-vs-sensor distinction lives per-channel (`role`):
  *  - actuator/setting channels carry the device behaviours (optimistic-commit +
  *    per-channel revert, `manual` lock, `operationalRanges`, precision, auto-off);
  *  - sensor channels carry the sensor behaviours (grace period, false→true
  *    edge-trigger, value updates).
  *
- * The legacy `value` blob is still the internal source of truth (Stage 4a keeps
- * storage legacy); the channel facade (`getChannel`/`setChannel`) reads/writes it
+ * The `value` blob is the internal source of truth; the channel facade (`getChannel`/`setChannel`) reads/writes it
  * through the codec. Two external touchpoints are injected as static hooks so this
  * class has no import cycle with the handlers/registry and can be unit-built in
  * isolation:
@@ -81,22 +78,20 @@ export const PRECISION_CATEGORIES: NodeCategory[] = ["blinds", "camera", "voice-
  * its OWN crystallized chain: the actuation it produces already emits `source:"automation"`
  * (via `autoTrigger`), but so must the periodic state REPORT it sends back. Otherwise every
  * ≥threshold temp tick that clears the ingestion gate publishes a whole-value `state` event
- * (`source:"device"`, no channel role/kind) that sails past the gateway's per-channel
- * significance gate and re-wakes the agent to re-reason a loop it does not run → "no_action"
- * noise. See `deviceSelfReportMeta`. */
+ * (`source:"device"`, no channel role/kind) that reads downstream as a fresh device report of a loop the hub itself runs. See `deviceSelfReportMeta`. */
 export const CLOSED_LOOP_CATEGORIES: NodeCategory[] = ["evap-cooler"];
 
 /** Categories whose state changes the hub already tells people about itself — the printer's
  * "print finished / failed" is announced by routes/printer-routes.ts. Their reports are stamped
- * `coveredByEffect` like a closed-loop device's, so the reactive agent does not announce the
+ * `coveredByEffect` like a closed-loop device's, so nothing downstream announces the
  * same thing a second time; memory still gets the events. */
 export const SELF_ANNOUNCED_CATEGORIES: NodeCategory[] = ["printer"];
 
 /** The ingestion meta a device's OWN state report (`POST /device-value-set`) should carry.
- * A closed-loop device's report is part of a chain the reactive agent must stay blind to, so
+ * A closed-loop device's report is part of a chain the reaction plane must stay blind to, so
  * stamp it `coveredByEffect` — the reaction plane drops it while memory keeps the honest
  * `source:"device"` reading for pattern mining (docs/PATTERN_LIFECYCLE.md §D2). Every other
- * device reports nothing special (an unflagged `device` event the agent may wake on). */
+ * device reports nothing special (an unflagged `device` event). */
 export function deviceSelfReportMeta(category: NodeCategory): EventMeta {
   return CLOSED_LOOP_CATEGORIES.includes(category) || SELF_ANNOUNCED_CATEGORIES.includes(category)
     ? { coveredByEffect: true }
@@ -208,7 +203,7 @@ export class Node {
 
     this.mergeDBData();
 
-    // Legacy DB records stored boolean sensors as 0/1; coerce a restored scalar
+    // Some DB records store boolean sensors as 0/1; coerce a restored scalar
     // boolean to a real boolean so strict-equality checks never see a numeric —
     // both the server edge-trigger (`channelValue(...) !== true`) and the
     // dashboard tile's `sensor.value === true`. Object-blob categories
@@ -217,7 +212,7 @@ export class Node {
       this.value = toBoolean(this.value);
     }
 
-    // Legacy first-ping push: actuator nodes (writable, non-precision) get their
+    // First-ping push: actuator nodes (writable, non-precision) get their
     // restored value pushed on construction. Sensors have nothing to push.
     if (this.hasWritableChannels() && !PRECISION_CATEGORIES.includes(this.category)) {
       this.notify(this.value);
@@ -257,8 +252,8 @@ export class Node {
   }
 
   /**
-   * Channel-addressed write (Stage 4 actuation entry point). Folds the new channel
-   * value into the legacy blob and actuates. For single-channel devices this is
+   * Channel-addressed write (the actuation entry point). Folds the new channel
+   * value into the value blob and actuates. For single-channel devices this is
    * equivalent to a whole-value write. `manual:true` makes it a user override —
    * it takes the `manual` lock and clears any pending auto-off timer, exactly like
    * `manualTrigger` (so a dashboard channel toggle isn't immediately overridden by
@@ -290,7 +285,7 @@ export class Node {
   async autoTrigger(value: any) {
     if (this.canAutoTrigger() && this.hasChanges(value)) {
       // Origin is a rule firing (cooler closed-loop), not a live device report —
-      // tag it so the memory/LLM layer can keep the agent blind to automation.
+      // tag it so the memory/LLM layer can tell automation apart.
       return this.notify(value, "automation");
     }
   }
@@ -302,7 +297,7 @@ export class Node {
     latch: boolean = source === "dashboard",
   ): Promise<boolean> {
     // Only a write with a human behind it grabs the wheel. A dashboard tap always is;
-    // an agent (llm/voice) write only when the gateway flags it as relaying a user
+    // an agent (llm/voice) write only when the caller flags it as relaying a user
     // command — the route passes that decision via `latch` (see decideWritePolicy).
     // Agent *initiative* and system writes actuate without latching, so automations
     // keep applying — mirrors the source-aware lock setChannel does for channel writes.
@@ -316,7 +311,7 @@ export class Node {
     });
   }
 
-  /** Set or clear the `manual` lock explicitly — the agent's (and dashboard's) "go manual /
+  /** Set or clear the `manual` lock explicitly — the reader's (and dashboard's) "go manual /
    * back to automatic" control. The graceful counterpart to a lock-respecting skip: control
    * can be handed to/from automations on purpose, not only implicitly via a write. Idempotent;
    * returns true if the lock changed. */
@@ -338,7 +333,7 @@ export class Node {
       return Promise.resolve(false);
     }
 
-    // Optimistic commit before the async round-trip (see the legacy Device note).
+    // Optimistic commit before the async round-trip.
     const previous = this.value;
     this.value = value;
     io.emit("device-update", this.toClientData());
@@ -354,8 +349,8 @@ export class Node {
 
     // HUB_SIM (bench sim stack): there is no physical fleet — treat the device round-trip as ACKed
     // so the optimistic commit STICKS. Without this, every sim write reverted on the failed device
-    // GET, and a later /state read-back served the PRE-write value (surfaced by reflex corpus C118:
-    // a relative delta read a stale base). Prod never sets HUB_SIM.
+    // GET, and a later /state read-back served the PRE-write value (a relative
+    // delta read a stale base). Prod never sets HUB_SIM.
     // With HUB_SIM_DEVICES set the sim has an emulated fleet (sim/emulator.py), so the round-trip is real.
     if (process.env.HUB_SIM && !process.env.HUB_SIM_DEVICES) {
       result = Promise.resolve(true);
@@ -380,7 +375,7 @@ export class Node {
     }
 
     if (!volumeChanged) return result;
-    // Join point: the legacy-URL branch, notifyChannels, and even the HUB_SIM ACK all
+    // Join point: the whole-value URL branch, notifyChannels, and even the HUB_SIM ACK all
     // resolve through here, so one hook covers every wire shape. Gated on a truthy
     // resolution (a failed /set — value reverted — must stay silent), a non-"system"
     // source (boot reconcile/schedules stay silent), and the VOLUME_ANNOUNCE kill
@@ -525,7 +520,7 @@ export class Node {
 
   // ── Sensor behaviours (ported from Sensor) ─────────────────────────────────
 
-  /** A sensor node reported a reading (the legacy Sensor.update). */
+  /** A sensor node reported a reading. */
   report(value: any, source: IngestionSource = "device") {
     const sensorChannels = this.channels.filter((c) => c.role === "sensor");
     if (sensorChannels.length === 1 && sensorChannels[0].kind === "boolean") {
@@ -659,7 +654,7 @@ export class Node {
     }
   }
 
-  /** device-update payload — matches the legacy buildClientDeviceData shape. */
+  /** device-update payload for the dashboard. */
   toClientData() {
     return {
       id: this.id,
@@ -679,7 +674,7 @@ export class Node {
       // Camera roster carries the device ip so the box-side vision-service can build
       // the MJPEG pull URL (`http://<ip>:<port><path>`). Contract: vision-service/
       // FIRMWARE_CONTRACT.md §roster + hub_client.Camera.stream_url. Scoped so other
-      // categories keep their historical ip-free client shape; `voice-satellite` also
+      // categories keep their ip-free client shape; `voice-satellite` also
       // carries it — the Node-RED satellite_audio delivery POSTs TTS clips to
       // `http://<ip>/play` for the target zone (docs/VOICE_SATELLITE.md §4).
       ...((this.category === "camera" || this.category === "voice-satellite") && this.ip ? { ip: this.ip } : {}),

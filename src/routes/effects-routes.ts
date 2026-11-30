@@ -9,14 +9,14 @@ import { requireAuth } from "../auth/middleware";
 
 export const EffectsDB = new EffectsRepo();
 
-// Resolve a node id to its category — only needed to normalize a legacy-shaped
-// rule that still arrives without a `set` channel. Falls back to undefined.
+// Resolve a node id to its category — only needed to normalize a flat
+// rule that arrives without a `set` channel. Falls back to undefined.
 const resolveCategory = (id: string): string | undefined =>
   nodes.find((n) => String(n.id) === String(id))?.category;
 
 /**
- * Accept either the normalized contract (preferred — what the dashboard now
- * posts) or a legacy `IEffect`, and return a stored-shape NormalizedEffect.
+ * Accept either the normalized contract (preferred — what the dashboard
+ * posts) or a flat `IEffect`, and return a stored-shape NormalizedEffect.
  * `when.source` is the discriminator.
  */
 function toNormalized(raw: any): NormalizedEffect {
@@ -42,7 +42,7 @@ function toNormalized(raw: any): NormalizedEffect {
     };
   }
 
-  // Legacy fallback.
+  // Flat `IEffect` fallback.
   const legacy: IEffect = {
     when: { id: raw.when.id, type: raw.when.type, is: parseMaybe(raw.when.is) },
     set: { id: raw.set.id, value: parseMaybe(raw.set.value) },
@@ -53,10 +53,9 @@ function toNormalized(raw: any): NormalizedEffect {
 
 /**
  * Accept either shape and return a stored dynamic `Effect`:
- *   - a dynamic `{ trigger, arms }` rule (LLM `create_effect`, or the dashboard once it
- *     speaks the new shape) → parsed natively, preserving multi-arm/conditions;
- *   - a flat `when → set` DTO / legacy `IEffect` → normalized, then lifted to a single-arm
- *     Effect (back-compat for the current dashboard until its UI is updated).
+ *   - a dynamic `{ trigger, arms }` rule (the reader's rule creation) → parsed natively, preserving multi-arm/conditions;
+ *   - a flat `when → set` DTO / `IEffect` → normalized, then lifted to a single-arm
+ *     Effect (what the dashboard posts).
  */
 function toEffect(raw: any): Effect {
   if (raw?.trigger && raw?.arms) return parseDynamicEffect(raw, parseMaybe);
@@ -78,8 +77,7 @@ function isValidTime(s: string): boolean {
  * (trigger.at for a time trigger, and each arm's time-condition from/to) must be a
  * valid HH:MM, and a rule needs at least one arm. Returns a human-readable error
  * message, or null when the effect is valid. Wired into /set-effect and
- * /update-effect, ahead of the duplicate check (EFFECT_CREATION_REPAIR Phase 2 step
- * 2.3); /set-effects (bulk replace) intentionally stays permissive, unchanged.
+ * /update-effect, ahead of the duplicate check; /set-effects (bulk replace) intentionally stays permissive.
  */
 function validateEffect(effect: Effect): string | null {
   if (!Array.isArray(effect.arms) || effect.arms.length < 1) {
@@ -110,7 +108,7 @@ export function initEffectsRoutes(app: Express) {
   // Dynamic contract (EFFECTS_DYNAMIC §2) — whole `trigger + arms` rules. Served via
   // summaries() so each rule carries its stable row id + enabled flag: the dashboard
   // management UI needs that to disable/delete a specific rule, and it's the same id
-  // space the agent uses (/state + /delete-effect + /set-effect-enabled). The id is
+  // space the reader uses (/state + /delete-effect + /set-effect-enabled). The id is
   // additive — runtime callers read trigger/arms in-process via getAll(), not this route.
   // Temporary rules that already fired or lapsed stay a day (for the voice layer, `?all=1`) but are
   // not shown to the dashboard as live rules.
@@ -127,7 +125,7 @@ export function initEffectsRoutes(app: Express) {
     response.send(EffectsDB.getNormalized());
   });
 
-  // Legacy denormalized view, kept for edges that still speak `IEffect`.
+  // Denormalized view for edges that speak `IEffect`.
   app.get("/get-effects", (request, response) => {
     response.send(EffectsDB.get("effects") || []);
   });
@@ -156,8 +154,7 @@ export function initEffectsRoutes(app: Express) {
   // Append one rule (dynamic `trigger + arms` or a flat DTO). D10 validation first
   // (400 on a bad time or an empty arm list), then the D2 duplicate guard (409 with
   // the existing row's id) — the response shape gaining `{ok, id}` instead of a bare
-  // `true` is additive; the current dashboard ignores the body (EFFECT_CREATION_REPAIR
-  // Phase 2 step 2.3).
+  // `true` is additive; the dashboard ignores the body.
   app.post("/set-effect", requireAuth, (request, response) => {
     const { effect } = request.body;
     const parsed = toEffect(effect);

@@ -1,13 +1,8 @@
 /**
- * Side-effect module: import this FIRST in the server entrypoint so the legacy
- * JSON → SQLite migration runs before any module that reads the DB at import time
- * (the assistant singleton, the bootstrap sensor). Importing it opens the
- * connection (applying the schema) and performs the one-time migration.
+ * Side-effect module: import this FIRST in the server entrypoint. Importing it opens the database connection
+ * (which applies the schema) and seeds the first household member on an empty database.
  */
-import { importLegacyJson } from "./migrate";
 import { usersRepo } from "./users.repo";
-
-importLegacyJson();
 
 /**
  * First-boot household seed: if no users exist, create one admin member so the

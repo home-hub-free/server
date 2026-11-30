@@ -33,7 +33,7 @@ describe("ingestion seam (deferred transport)", () => {
   });
 
   it("fanning a device out into per-channel events is a safe no-op when disabled", () => {
-    // Stage 1 projects each emit into per-channel events; with the transport off
+    // Each emit is projected into per-channel events; with the transport off
     // they must remain no-ops that never throw.
     expect(() =>
       emitDeviceState({ id: "dim1", deviceCategory: "dimmable-light", zone: "sala", value: 42 }, "device"),

@@ -1,22 +1,12 @@
 import type DatabaseType from "better-sqlite3";
 
 /**
- * Applies the SQLite schema. Idempotent (CREATE ... IF NOT EXISTS), so it runs on
- * every connection open.
+ * Applies the SQLite schema. Idempotent (CREATE ... IF NOT EXISTS), so it runs on every connection open.
  *
- * Devices and sensors keep the exact key/value semantics the old simple-json-db
- * stores had: the full record is preserved verbatim in the `data` JSON column, so
- * heterogeneous / partial objects (e.g. `{ "name": "Living Room" }`) round-trip
- * untouched. The columns that the LLM ingestion + memory layer care about
- * (`zone`, `unit`, `name`, category) are exposed as *generated* columns extracted
- * from that JSON, so they are queryable without a second source of truth and stay
- * in sync automatically whenever the record is updated.
- *
- * Effects are relational (one row per automation rule) so the memory/LLM layer and
- * the dashboard can query rules by sensor/device without parsing a blob. As of
- * Stage 4b the row is the *normalized* `(node, channel, op)` contract itself
- * (see effects-normalize.ts) — the stringly-typed `when_is`/`set_value_to_set`
- * columns are gone, and migrate.ts rebuilds any legacy table in place.
+ * `nodes` is the roster: every device and sensor, its full record kept verbatim in the `data` JSON column, with the
+ * columns other layers query (`name`, `category`, `zone`, `unit`) exposed as generated columns of that JSON.
+ * Effects are relational: one row per automation rule in the normalized `(node, channel, op)` form
+ * (effects-normalize.ts), with its conditions and arms in their own tables.
  */
 export function applySchema(db: DatabaseType.Database): void {
   db.exec(`
@@ -30,25 +20,7 @@ export function applySchema(db: DatabaseType.Database): void {
       updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
-    CREATE TABLE IF NOT EXISTS devices (
-      id              TEXT PRIMARY KEY,
-      data            TEXT NOT NULL,
-      name            TEXT GENERATED ALWAYS AS (json_extract(data, '$.name')) VIRTUAL,
-      device_category TEXT GENERATED ALWAYS AS (json_extract(data, '$.deviceCategory')) VIRTUAL,
-      zone            TEXT GENERATED ALWAYS AS (json_extract(data, '$.zone')) VIRTUAL,
-      unit            TEXT GENERATED ALWAYS AS (json_extract(data, '$.unit')) VIRTUAL,
-      updated_at      TEXT NOT NULL DEFAULT (datetime('now'))
-    );
 
-    CREATE TABLE IF NOT EXISTS sensors (
-      id          TEXT PRIMARY KEY,
-      data        TEXT NOT NULL,
-      name        TEXT GENERATED ALWAYS AS (json_extract(data, '$.name')) VIRTUAL,
-      sensor_type TEXT GENERATED ALWAYS AS (json_extract(data, '$.sensorType')) VIRTUAL,
-      zone        TEXT GENERATED ALWAYS AS (json_extract(data, '$.zone')) VIRTUAL,
-      unit        TEXT GENERATED ALWAYS AS (json_extract(data, '$.unit')) VIRTUAL,
-      updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
-    );
 
     -- Dynamic effects (docs/EFFECTS_DYNAMIC.md §5): one master trigger + an ordered
     -- list of arms (first arm whose conditions ALL hold wins). The arm/condition
@@ -90,10 +62,10 @@ export function applySchema(db: DatabaseType.Database): void {
     );
 
     -- User-facing timers, reminders and time-tracking ("stopwatch") entries. The hub
-    -- owns these because it is the always-on control plane: the LLM agent is event-driven
+    -- owns these because it is the always-on control plane: the reader is event-driven
     -- (no internal cron), so a timer that fires minutes later must be driven by something
     -- that is always running. The scheduler tick (src/timers/scheduler.ts) announces a
-    -- due timer/reminder through the same speaker sink the agent's say tool uses.
+    -- due timer/reminder through the hub's announce sink.
     --   kind 'timer'/'reminder' → one-shot at fire_at, status pending → fired|cancelled
     --   kind 'event'            → a calendar entry (LOCAL_AGENDA); announced remind_min before fire_at
     --   kind 'stopwatch'        → open-ended, status running → stopped (elapsed from started_at)
@@ -150,7 +122,7 @@ export function applySchema(db: DatabaseType.Database): void {
     -- how the house should speak to them ('tu' | 'usted' | '' = unspecified).
     -- The relationship to each member lives in guest_relations ("Lupita is
     -- david's mamá", "Lupita is ana's suegra") — generic free text per pair.
-    -- Writes come from the dashboard (Settings → Household) or from reflex by
+    -- Writes come from the dashboard (Settings → Household) or from the reader by
     -- voice (service token); both go through the same /guests routes.
     CREATE TABLE IF NOT EXISTS guests (
       id            TEXT PRIMARY KEY,           -- slug of the name, e.g. 'lupita'
@@ -186,8 +158,6 @@ export function applySchema(db: DatabaseType.Database): void {
 
     CREATE INDEX IF NOT EXISTS idx_nodes_zone    ON nodes(zone);
     CREATE INDEX IF NOT EXISTS idx_nodes_category ON nodes(category);
-    CREATE INDEX IF NOT EXISTS idx_devices_zone  ON devices(zone);
-    CREATE INDEX IF NOT EXISTS idx_sensors_zone  ON sensors(zone);
     CREATE INDEX IF NOT EXISTS idx_effect_arms_eff  ON effect_arms(effect_id);
     CREATE INDEX IF NOT EXISTS idx_effect_conds_arm ON effect_conditions(arm_id);
     CREATE INDEX IF NOT EXISTS idx_timers_status ON timers(status);
@@ -196,41 +166,33 @@ export function applySchema(db: DatabaseType.Database): void {
     CREATE INDEX IF NOT EXISTS idx_guest_relations_member ON guest_relations(member_id);
   `);
 
-  // The `effects` trigger index targets a dynamic-shape column (`trigger_node`).
-  // applySchema runs eagerly at connection-open, *before* migrate.ts has a chance
-  // to rebuild a legacy `effects` table (the `CREATE TABLE IF NOT EXISTS` above is
-  // a no-op when an older table already exists). Creating this index against a
-  // legacy table would throw `no such column: trigger_node` and crash the process
-  // at import, so guard it: only create it once the table actually has the column.
-  // After migrateEffectsToDynamic() drops + recreates the table via applySchema,
-  // the column exists and the index is created normally.
-  const effectsCols = db.prepare("PRAGMA table_info(effects)").all() as { name: string }[];
-  if (effectsCols.some((c) => c.name === "trigger_node")) {
-    db.exec("CREATE INDEX IF NOT EXISTS idx_effects_trigger ON effects(trigger_node);");
-    // Temporary rules (2026-10-28): additive + idempotent, like the timers columns below.
-    const tempCols: Array<[string, string]> = [["once", "INTEGER NOT NULL DEFAULT 0"], ["expires_at", "TEXT"], ["fired_at", "TEXT"]];
-    for (const [name, type] of tempCols) {
-      if (!effectsCols.some((c) => c.name === name)) db.exec(`ALTER TABLE effects ADD COLUMN ${name} ${type};`);
-    }
-  }
-
-  // Additive column for person-targeted reminders (PERCEPTION_TO_AGENT_PLAN §3.5). The CREATE above
-  // already carries it on a fresh DB; ALTER it onto an existing timers table (idempotent — guard on the
-  // PRAGMA so we never re-add it). SQLite ADD COLUMN is cheap and non-locking.
-  const timerCols = db.prepare("PRAGMA table_info(timers)").all() as { name: string }[];
-  if (!timerCols.some((c) => c.name === "for_person")) {
-    db.exec("ALTER TABLE timers ADD COLUMN for_person TEXT;");
-  }
-  // LOCAL_AGENDA (2026-10-18): the calendar columns, additive + idempotent like for_person above.
-  const agendaCols: Array<[string, string]> = [
-    ["title", "TEXT"], ["end_at", "TEXT"], ["all_day", "INTEGER NOT NULL DEFAULT 0"], ["recurrence", "TEXT"],
-    ["remind_min", "INTEGER"], ["notify_at", "TEXT"], ["notes", "TEXT"], ["created_by", "TEXT"],
-    ["action", "TEXT"], // deferred device commands (2026-10-25): «apaga la luz en diez minutos»
-  ];
-  for (const [name, type] of agendaCols) {
-    if (!timerCols.some((c) => c.name === name)) db.exec(`ALTER TABLE timers ADD COLUMN ${name} ${type};`);
-  }
-  // Legacy pending timers/reminders predate notify_at — the scheduler now watches notify_at, so seed it.
-  db.exec("UPDATE timers SET notify_at = fire_at WHERE notify_at IS NULL AND fire_at IS NOT NULL AND kind IN ('timer','reminder');");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_effects_trigger ON effects(trigger_node);");
   db.exec("CREATE INDEX IF NOT EXISTS idx_timers_notify ON timers(status, notify_at);");
+
+  // Assistant chats: every conversation a member has with the house, typed in the dashboard or spoken to a
+  // satellite, kept here so the dashboard can show it back. One open (not closed) chat per member and surface
+  // is the live one. `offer` carries the reader's open offer between turns of a dashboard chat.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS assistant_chats (
+      id          TEXT PRIMARY KEY,
+      owner       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      surface     TEXT NOT NULL,              -- 'dashboard' | 'voice'
+      zone        TEXT,
+      title       TEXT NOT NULL DEFAULT '',
+      offer       TEXT,
+      started_at  TEXT NOT NULL,
+      updated_at  TEXT NOT NULL,
+      closed_at   TEXT
+    );
+    CREATE TABLE IF NOT EXISTS assistant_turns (
+      id           INTEGER PRIMARY KEY AUTOINCREMENT,
+      chat_id      TEXT NOT NULL REFERENCES assistant_chats(id) ON DELETE CASCADE,
+      role         TEXT NOT NULL,             -- 'user' | 'assistant'
+      content      TEXT NOT NULL,
+      speaker_name TEXT,
+      ts           TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_assistant_chats_owner ON assistant_chats(owner, updated_at);
+    CREATE INDEX IF NOT EXISTS idx_assistant_turns_chat ON assistant_turns(chat_id, id);
+  `);
 }

@@ -6,7 +6,7 @@
  * `/device-value-set`, and serves its own HTTP API. That API can start heaters and
  * motors, so the node only accepts changes that carry its shared token, and the
  * DASHBOARD comes through here instead: `requireAuth` resolves the member (or admits
- * the agent via HUB_SERVICE_TOKEN), the call is forwarded with the token, and a
+ * the reader via HUB_SERVICE_TOKEN), the call is forwarded with the token, and a
  * successful action is logged with who asked for it. Reads stay open, matching the
  * house rule that GETs are unauthenticated.
  *
@@ -99,7 +99,7 @@ async function forward(
   }
 }
 
-/** Who asked: a member session by name, otherwise the agent / scheduler. */
+/** Who asked: a member session by name, otherwise the reader / scheduler. */
 function actor(request: Request): string {
   return request.user ? request.user.displayName || request.user.username : "service";
 }
@@ -256,9 +256,9 @@ export function printerEvent(previous: any, current: any, lang: string = process
 }
 
 function defaultAnnounce(text: string, zone?: string | null): void {
-  // Lazy import: pulling the assistant singleton at module load would drag in play-sound/Polly.
-  const { assistant } = require("../v-assistant/v-assistant.class");
-  assistant.say(text, false, zone || undefined).catch(() => {});
+  // Lazy import: pulling the assistant singleton at module load would drag in play-sound.
+  const { announcer } = require("../announce/announcer");
+  announcer.say(text, false, zone || undefined).catch(() => {});
 }
 
 let announce = defaultAnnounce;

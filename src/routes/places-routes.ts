@@ -2,7 +2,7 @@ import { Express } from 'express';
 import { resolvePlace, refreshPlace } from '../handlers/places.handler';
 
 /**
- * GET /places/* — hub-side Places adapter surface (docs/plans/PLACES_ADAPTER.md Phase 1).
+ * GET /places/* — hub-side Places adapter surface (docs/plans/PLACES_ADAPTER.md).
  * Generalizes the weather seam (weather-routes.ts) to a KEYED source: both routes stay on the
  * open LAN GET surface (ARCHITECTURE_RULES.md §2 "GETs stay open" — a place's hours leak
  * nothing, same posture as `GET /weather`); billing is bounded by the handler's own in-process

@@ -1,11 +1,11 @@
 /**
  * places.handler.spec.ts — the Places adapter's guard/cache/budget/reduction/haversine contract
- * (docs/plans/PLACES_ADAPTER.md Phase 1, step 1.4).
+ * (docs/plans/PLACES_ADAPTER.md).
  *
  * `PLACES_API_KEY` (and every other config env this module reads) is consumed ONCE at module
  * load into top-level consts (mirrors src/clients/ingestion.ts's `ENABLED`) — so EVERY case here
  * explicitly controls the env and gets a FRESH module instance via `jest.resetModules()` +
- * `jest.isolateModules()`, exactly like `ingestion.hub-sim.spec.ts` (m5). After Phase 0 the real
+ * `jest.isolateModules()`, exactly like `ingestion.hub-sim.spec.ts` (m5). The real
  * key may exist in `server/.env`, but `dotenv.config()` only runs from `src/index.ts` — never
  * imported here — so this suite is unaffected by it either way; the explicit env control below is
  * the belt (dotenv not loading is the braces).

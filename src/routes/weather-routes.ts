@@ -13,8 +13,8 @@ const STALE_MS = 15 * 60 * 1000;
 
 /**
  * GET /weather — compact, glanceable forecast JSON for the dashboard hero (and any
- * other lightweight consumer). The hub already pulls Open-Meteo for the VAssistant /
- * agent; this just exposes the cached numbers in a dashboard-shaped envelope plus the
+ * other lightweight consumer). The hub already pulls Open-Meteo for GET /state;
+ * this just exposes the cached numbers in a dashboard-shaped envelope plus the
  * raw WMO `code` (so the client picks its own icon). Open: a forecast leaks nothing,
  * and reporting/read routes stay unauthenticated like the rest of the GET surface.
  */

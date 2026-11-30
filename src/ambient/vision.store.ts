@@ -12,7 +12,7 @@
  */
 
 /** One resolved person in a zone — the SAME shape voice fills (AgentUserContext), via face. Names are
- *  carried but the agent gates on confidence before USING one (an unsure face is "someone"). */
+ *  carried but the reader gates on confidence before USING one (an unsure face is "someone"). */
 export interface RoomPerson {
   id?: string | null;
   name?: string | null;
@@ -43,7 +43,7 @@ export interface VisionDigest {
   activity?: string;
   /** T2a (VISION_CONTEXT_TIERS_PLAN §4.2a): the producer's context-rule activity HINT
    *  ("making breakfast or coffee"). Passed through verbatim — the producer is the single
-   *  interpretation layer; the gateway only hedges the render by `activityHintConf`. */
+   *  interpretation layer; a consumer only hedges the render by `activityHintConf`. */
   activityHint?: string;
   /** Hint confidence tier — "medium" (rule with posture backing) or "low" (guessier). */
   activityHintConf?: "low" | "medium";

@@ -1,7 +1,7 @@
 import type { Effect, TimeRef } from "./effect.model";
 
 /**
- * Time-trigger scheduling math — the PURE core (docs/EFFECTS_DYNAMIC.md §3.2, Stage 2).
+ * Time-trigger scheduling math — the PURE core (docs/EFFECTS_DYNAMIC.md §3.2).
  *
  * No live imports (no node registry, no daily-events, no port-binding handlers), so it is
  * unit-testable off the live box. The impure driver that arms the actual `setTimeout` and

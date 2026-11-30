@@ -1,19 +1,16 @@
 import type { IEffect } from "./effects.repo";
 
 /**
- * Effect normalization — Stage 2 of the data-contract redesign (see
- * docs/DATA_CONTRACTS.md).
+ * Effect normalization (see docs/DATA_CONTRACTS.md).
  *
- * The legacy effect shape is stringly-typed and reaches into device value blobs:
+ * The flat `IEffect` shape is stringly-typed and reaches into device value blobs:
  *   when.is  = true | "false" | "temp:higher-than:28"   (field:comparison:target)
  *   set      = { id, value, valueToSet? }                (valueToSet = blob sub-key)
  *
- * The target shape references typed `(node, channel, op)` pairs — the same channel
- * keys the Stage-1 projection emits (`channels.ts`). This module is the pure,
- * deterministic converter from legacy → normalized. It is DERIVE-ON-READ: it does
- * not mutate the stored rows, so the live trigger engine keeps reading the legacy
- * shape while the dashboard/LLM consume the clean form. The transform is total and
- * idempotent, so it can re-run on every read with no state.
+ * The normalized shape references typed `(node, channel, op)` pairs — the same channel
+ * keys the projection emits (`channels.ts`). This module is the pure,
+ * deterministic converter between the two. The transform is total and
+ * idempotent.
  */
 
 export type EffectOp = "eq" | "gt" | "lt";
@@ -27,7 +24,7 @@ export interface SensorCondition {
   value: boolean | number;
 }
 
-/** A time-driven condition. Legacy time effects are vestigial (never wired); we
+/** A time-driven condition. Flat time effects carry no channel; we
  * preserve their raw expression rather than force them into the channel model. */
 export interface TimeCondition {
   source: "time";
@@ -48,7 +45,7 @@ export type CategoryResolver = (nodeId: string) => string | undefined;
 
 /**
  * The primary actuator channel for a single-value device category — mirrors the
- * Stage-1 projection in channels.ts. Used when the legacy `set` has no `valueToSet`
+ * projection in channels.ts. Used when the flat `set` has no `valueToSet`
  * (i.e. the rule wrote `device.value` directly).
  */
 export function primaryActuatorChannel(category: string | undefined): string {
@@ -99,7 +96,7 @@ function isValueComparison(is: any): is is string {
   return typeof is === "string" && is.split(":").length === 3;
 }
 
-/** Coerce the legacy on/off truthiness rule into a real boolean. The runtime treats
+/** Coerce the flat on/off truthiness rule into a real boolean. The runtime treats
  * a falsy `is` or the string "false" as the off-effect. */
 function toBooleanCondition(is: any): boolean {
   return !(!is || is === "false");
@@ -161,18 +158,17 @@ export function normalizeAll(
 }
 
 // ---------------------------------------------------------------------------
-// Inverse: normalized → legacy (Stage 4b).
+// Inverse: normalized → flat `IEffect`.
 //
-// As of Stage 4b the normalized shape is what's *stored*; the legacy `IEffect`
-// form now only exists at the edges that still speak it (`GET /get-effects`, the
-// state dump, the one-time JSON import). `denormalize*` reconstructs that form
+// The `IEffect` form exists at the edges that speak it (`GET /get-effects`, the
+// one-time JSON import). `denormalize*` reconstructs that form
 // from a normalized row without needing a category resolver — the channel is
 // already in hand. It is the exact inverse of `normalize*` for every rule
 // `normalize*` can produce (round-trip-proven in the repo tests).
 // ---------------------------------------------------------------------------
 
-/** Cooler sub-keys are the only channels the legacy shape carried as `valueToSet`;
- * single-value devices wrote `device.value` directly (no `valueToSet`). */
+/** Cooler sub-keys are the only channels the flat shape carries as `valueToSet`;
+ * single-value devices write `device.value` directly (no `valueToSet`). */
 const MULTI_CHANNEL_KEYS = new Set(["fan", "water", "target", "relay"]);
 
 /** Inverse of `fieldToChannel`. */

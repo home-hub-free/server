@@ -7,12 +7,11 @@ import { parseRecurrence } from "../timers/recurrence";
 export const TimersDB = new TimersRepo();
 
 /**
- * Timer / reminder / time-tracking HTTP surface, consumed by the LLM agent's tools
- * (set_timer, list_timers, cancel_timer, start_tracking, stop_tracking) and the dashboard.
+ * Timer / reminder / time-tracking HTTP surface, consumed by the reader and the dashboard.
  *
  * The hub owns the durable state and the firing (see src/timers/scheduler.ts); these routes
  * are thin CRUD. Relative ("in N minutes") vs absolute ("at HH:MM") fire times are resolved
- * here against the hub clock so the agent doesn't have to do date math.
+ * here against the hub clock so the caller doesn't have to do date math.
  */
 
 /** Shape a row for API responses: include a live `remaining`/`elapsed` derived from now. */
@@ -43,7 +42,7 @@ export function initTimerRoutes(app: Express) {
   // reminder re-arm after it fires; a reminder is also an agenda entry (GET /agenda).
   app.post("/timers", (req, res) => {
     const { message, minutes, seconds, at, label, zone, kind, for_person, forPerson, recurrence, action } = req.body ?? {};
-    // Deferred device command (2026-10-25): `action` = [{id, value, channel?}] executed at fire time; then the
+    // Deferred device command: `action` = [{id, value, channel?}] executed at fire time; then the
     // spoken `message` is optional (a silent deferred command is fine).
     const actions: TimerAction[] | null = Array.isArray(action)
       ? action.filter((a: unknown): a is TimerAction => !!a && typeof (a as TimerAction).id === "string" && "value" in (a as object))

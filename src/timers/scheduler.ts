@@ -9,10 +9,10 @@ import { notifyAgendaChanged } from "./agenda-events";
 /**
  * Timer scheduler — the always-on driver behind user timers/reminders.
  *
- * The LLM agent is event-driven (no internal cron), so a timer set "in ten minutes"
+ * The reader is event-driven (no internal cron), so a timer set "in ten minutes"
  * has to be fired by something that is always running: the hub. Each tick we pull the
  * timers whose `fire_at` has arrived and announce their message through the injected
- * `announce` sink (in production, the same house speaker the agent's `say` tool uses).
+ * `announce` sink (in production, the house speaker).
  *
  * PERSON-TARGETED reminders (PERCEPTION_TO_AGENT_PLAN §3.5) are LATE-BOUND: a reminder set
  * "for Ana" at 3pm is delivered to whatever room Ana is in when it fires at 6pm — resolved
@@ -38,7 +38,7 @@ const HOLD_WINDOW_MS = Number(process.env.REMINDER_HOLD_WINDOW_MS ?? 30 * 60 * 1
 const sharedRepo = new TimersRepo();
 
 /** The zone a target person is currently in, per the fused world-model — matched by id OR display name
- *  (the agent tags a reminder with whichever it knows). undefined when they aren't seen in any zone. */
+ *  (the reader tags a reminder with whichever it knows). undefined when they aren't seen in any zone. */
 export function personZone(rooms: Record<string, RoomDigest>, target: string): string | undefined {
   const t = target.trim().toLowerCase();
   if (!t) return undefined;
@@ -139,7 +139,7 @@ function defaultQuietSurface(t: TimerRow): void {
 }
 
 /**
- * Compute an ISO fire time from the agent's loose inputs:
+ * Compute an ISO fire time from the caller's loose inputs:
  *   - seconds / minutes → relative to `now`;
  *   - at "HH:MM"        → the next occurrence of that clock time (today, or tomorrow if passed);
  *   - at ISO8601        → used verbatim.
@@ -197,10 +197,10 @@ export function stopTimers(): void {
   }
 }
 
-/** Speak through the hub's announcement sink — lazily required so tests/CLIs needn't load Polly. Honors
- *  the `zone` (today it routes to that zone's satellite when one is configured, else the box — see
- *  v-assistant say()); previously the zone was dropped here. */
-/** Real write: the same door as a spoken command relayed by the gateway — bypasses + latches the manual
+/** Speak through the hub's announcement sink — lazily required so tests/CLIs needn't load play-sound. Honors
+ *  the `zone` (it routes to that zone's satellite when one is configured, else the box — see
+ *  the announcer's say()). */
+/** Real write: the same door as a spoken command relayed by the reader — bypasses + latches the manual
  *  lock (a human asked for it, just earlier); a `setting` channel stays a setpoint (decideWritePolicy). */
 export function defaultActuate(a: TimerAction, t: Pick<TimerRow, "id">): void {
   const { findNode } = require("../handlers/node.handler");
@@ -219,7 +219,7 @@ export function defaultActuate(a: TimerAction, t: Pick<TimerRow, "id">): void {
 }
 
 function defaultAnnounce(text: string, zone?: string | null): void {
-  // Lazy import: pulling the assistant singleton at module load would drag in play-sound/Polly.
-  const { assistant } = require("../v-assistant/v-assistant.class");
-  assistant.say(text, true, zone ?? undefined).catch(() => {});
+  // Lazy import: pulling the assistant singleton at module load would drag in play-sound.
+  const { announcer } = require("../announce/announcer");
+  announcer.say(text, true, zone ?? undefined).catch(() => {});
 }

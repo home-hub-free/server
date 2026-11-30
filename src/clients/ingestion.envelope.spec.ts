@@ -135,8 +135,8 @@ describe("ingestion envelope — honest provenance + reaction hints", () => {
   });
 
   it("a device state blob carries deviceCategory (wake-seam category policy)", () => {
-    // The mqtt-to-agent wake filter + the gateway's /agent/event guard drop context
-    // categories (voice-satellite) by CATEGORY, not device id — the blob must say
+    // Downstream consumers treat context categories (voice-satellite) by CATEGORY,
+    // not device id — the blob must say
     // what kind of node it is.
     ingestion.emitDeviceState(
       { id: "sat-sala", deviceCategory: "voice-satellite", zone: "sala", value: { volume: 35, mic: true, battery: 42 } },

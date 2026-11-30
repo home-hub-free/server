@@ -9,8 +9,8 @@ import { requireAuth } from "../auth/middleware";
  * members ("mamá de David", "vecina de Ana") and a treatment (tú / usted).
  *
  * Reads stay open like every other hub GET (the roster is LAN-local data); writes
- * need a signed-in member OR the service token (reflex writing by voice). The
- * dashboard and reflex use the SAME routes, so what one surface can set the other
+ * need a signed-in member OR the service token (the reader writing by voice). The
+ * dashboard and the reader use the SAME routes, so what one surface can set the other
  * can too. `POST /guests/declare` is the idempotent "learn this in one sentence"
  * shape the voice path needs: create-or-update by name plus one relation.
  */

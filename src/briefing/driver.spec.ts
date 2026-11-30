@@ -208,7 +208,7 @@ describe("runBriefTick", () => {
     let calls = 0;
     const flaky = fetchers({
       calendarEvents: async () => {
-        if (++calls === 1) throw new Error("calendar-service down");
+        if (++calls === 1) throw new Error("agenda down");
         return [{ title: "Dentista", start: "2026-07-02T09:00" }];
       },
     });

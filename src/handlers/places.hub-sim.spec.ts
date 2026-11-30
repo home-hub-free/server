@@ -2,9 +2,9 @@
  * places.hub-sim.spec.ts — HUB_SIM hermeticity backstop for the Places adapter (B1/P-I),
  * modeled directly on src/clients/ingestion.hub-sim.spec.ts.
  *
- * The reflex corpus sim launches a HUB_SIM=1 hub from the REAL server/ dir, so it inherits
- * whatever `server/.env` holds — including, after Phase 0, a real `PLACES_API_KEY`. This is the
- * identical trap ingestion.ts's D1 fix closed for INGESTION_ENABLED: HUB_SIM alone must be
+ * A sim launches a HUB_SIM=1 hub from the REAL server/ dir, so it inherits
+ * whatever `server/.env` holds — including a real `PLACES_API_KEY`. This is the
+ * same trap ingestion.ts guards for INGESTION_ENABLED: HUB_SIM alone must be
  * sufficient to force every Places call to a no-network `null`, independent of the key. The
  * corpus/bench launch line ALSO passes `PLACES_API_KEY=""` (belt-and-braces, step 3.5) — this
  * spec is the regression guard for the handler's OWN backstop, standing on its own even if that

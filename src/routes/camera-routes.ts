@@ -4,7 +4,7 @@
  *
  * The vision-service (:8130) is the only thing that speaks SOAP to the cameras; its
  * control routes are open on the LAN, so the DASHBOARD comes through here instead:
- * `requireAuth` resolves the member (or admits the agent via HUB_SERVICE_TOKEN), the
+ * `requireAuth` resolves the member (or admits the reader via HUB_SERVICE_TOKEN), the
  * call is forwarded verbatim, and on success the actuation is emitted on the ingestion
  * bus (`camera_control` channel, `source` dashboard/llm + `meta.actor`) so a physical
  * repoint is auditable exactly like a device write. Reads (`/controls`) stay open,
@@ -22,7 +22,7 @@ const VISION_URL = process.env.VISION_URL || "http://127.0.0.1:8130";
 const TIMEOUT = 8000; // above the vision-side ONVIF timeout so its 503s arrive as 503s
 
 /** Attribute the actuation: a member session → dashboard + actor; a service-token
- * caller (the agent / scheduler — requireAuth admits it with no req.user) → llm. */
+ * caller (the reader / scheduler — requireAuth admits it with no req.user) → llm. */
 function attribution(request: Request): { source: IngestionSource; meta: EventMeta } {
   if (request.user) {
     return {

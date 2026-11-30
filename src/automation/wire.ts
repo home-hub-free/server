@@ -28,7 +28,7 @@ export function applyEffectActions(
 }
 
 /**
- * Temporary rules (2026-10-28): «apaga la luz de la cocina cuando no haya nadie». On the edge that
+ * Temporary rules: «apaga la luz de la cocina cuando no haya nadie». On the edge that
  * fulfils one, its write goes through the user-command write policy (a deferred voice request, like a
  * timer's deferred command — not `automation`), then the rule is stamped fired and switched off. Fired
  * even when the target is already at the value: the request is done either way.
@@ -56,7 +56,7 @@ function fireTemporaryRules(nodeId: string, channel: string, value: boolean | nu
 }
 
 /**
- * Wire the Node automation hook (EFFECTS_DYNAMIC Stage 1). On any sensor channel change,
+ * Wire the Node automation hook (docs/EFFECTS_DYNAMIC.md). On any sensor channel change,
  * load the dynamic effect rules live (`trigger + arms`), evaluate them against current
  * node state + the clock, and apply each resulting set-action by actuating the target
  * node's channel.

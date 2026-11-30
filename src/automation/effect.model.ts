@@ -31,7 +31,7 @@ export interface SetAction {
 /**
  * The single master edge that wakes evaluation. Exactly one per rule.
  *  - sensor: a channel change fires the existing immediate `Node.automations` hook.
- *  - time:   a clock boundary fires the one-shot scheduler (EFFECTS_DYNAMIC Stage 2).
+ *  - time:   a clock boundary fires the one-shot scheduler.
  */
 export type Trigger =
   | { source: "sensor"; nodeId: string; channel: string }
@@ -64,7 +64,7 @@ export interface Effect {
   trigger: Trigger;
   arms: Arm[];
   enabled: boolean;
-  /** A temporary rule (2026-10-28): a person's own deferred request («apaga la luz cuando no haya
+  /** A temporary rule: a person's own deferred request («apaga la luz cuando no haya
    *  nadie»). It fires at most once — through the user-command write policy, like a timer's deferred
    *  command — then disables itself (`firedAt`). Unfired, it lapses at `expiresAt` (ISO). */
   once?: boolean;

@@ -1,10 +1,9 @@
 /**
- * Evap-cooler closed-loop controller — Stage 4c (see docs/DATA_CONTRACTS.md).
+ * Evap-cooler closed-loop controller (see docs/DATA_CONTRACTS.md).
  *
  * The hysteresis that decides the cooler's fan + water-pump relays, extracted as a
  * PURE function over a plain channel snapshot (no Node / DB / socket imports) so it
- * runs — and is golden-tested — off the live box, like the evaluator. This is the
- * faithful port of the legacy `applyEvapCoolerEffects` hysteresis; the live caller
+ * runs — and is golden-tested — off the live box, like the evaluator. The live caller
  * (`coolerControl` in node.handler) just reads the cooler's channels into this
  * shape and applies the returned updates.
  *

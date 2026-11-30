@@ -16,7 +16,7 @@
  * All knees/clamps are env-tunable (`SPEAK_GAIN_*`), read fresh on every call rather than hoisted to
  * a module const — the values are cheap to re-read (a handful of GET /state zones, not a hot loop)
  * and it lets tests override per-case with a plain `process.env.SPEAK_GAIN_MIN = ...` instead of a
- * jest.resetModules dance. Defaults below are a starting guess; Phase 3 tunes them from a live
+ * jest.resetModules dance. Defaults below are tunable from a live
  * observation window (see the plan).
  */
 import { ambientByZone } from "./ambient.store";

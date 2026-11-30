@@ -1,6 +1,6 @@
 /**
  * Day-part classification — pure function of the clock, shared by GET /state (the `dayPart` field
- * the agent reads) and speak-gain.ts (the night-boost cap). Pulled out of state-routes.ts so both
+ * the reader reads) and speak-gain.ts (the night-boost cap). Pulled out of state-routes.ts so both
  * call sites read the SAME source instead of drifting: state-routes.ts imports speak-gain.ts (for
  * the per-zone gain), so speak-gain.ts importing dayPart back out of state-routes.ts would be a
  * circular import — this tiny shared module is the fix.

@@ -1,5 +1,5 @@
 import { Express } from "express";
-import { VAssistantDB } from "../v-assistant/v-assistant.class";
+import { houseConfig } from "../announce/announcer";
 import { nodes } from "../handlers/node.handler";
 import { requireAuth } from "../auth/middleware";
 
@@ -16,7 +16,7 @@ import { requireAuth } from "../auth/middleware";
 const ZONES_KEY = "zones";
 
 function resolveZones(): string[] {
-  const stored: string[] = VAssistantDB.get(ZONES_KEY) || [];
+  const stored: string[] = houseConfig.get(ZONES_KEY) || [];
   const inUse = nodes.map((n) => n.zone).filter((z): z is string => !!z);
   return Array.from(new Set([...stored, ...inUse])).sort((a, b) =>
     a.localeCompare(b),
@@ -48,7 +48,7 @@ export function initZonesRoutes(app: Express) {
   // so the client can adopt exactly what was stored.
   app.post("/set-zones", requireAuth, (request, response) => {
     const zones = normalizeZones(request.body?.zones);
-    VAssistantDB.set(ZONES_KEY, zones);
+    houseConfig.set(ZONES_KEY, zones);
     response.json(zones);
   });
 }

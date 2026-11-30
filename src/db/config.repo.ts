@@ -1,9 +1,7 @@
 import { db } from "./connection";
 
 /**
- * Drop-in replacement for the `simple-json-db` v-assistant store. A plain
- * key/value table holding JSON-encoded config blobs (`houseData`, `screenData`).
- * Same get/set surface as before.
+ * A plain key/value table holding JSON-encoded settings (`houseData`, zones).
  */
 const getStmt = db.prepare("SELECT value FROM kv_config WHERE key = ?");
 const setStmt = db.prepare(

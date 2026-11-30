@@ -17,7 +17,7 @@ export interface UserPrefs {
   [key: string]: unknown;
 }
 
-/** A user as exposed to the dashboard / agent — never includes the password hash. */
+/** A user as exposed to the dashboard / reader — never includes the password hash. */
 export interface PublicUser {
   id: string;
   username: string;

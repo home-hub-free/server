@@ -9,7 +9,7 @@ import { EVENT_TYPES, log } from '../logger';
  *
  * OWNERSHIP (CF15): this adapter owns facts about the PLACE (hours, location).
  * It never learns which place is "ours" — that's the memory-service personal
- * registry's job (Phase 2). The two in-memory caches below are cheap+lazy and
+ * registry's job. The two in-memory caches below are cheap+lazy and
  * deliberately NOT durable (a restart cold-starts them harmlessly) — but the
  * monthly spend counter (P-K, below) is the one intentional exception: it
  * PERSISTS across restarts in the hub's own SQLite (`kv_config`), because the
@@ -18,7 +18,7 @@ import { EVENT_TYPES, log } from '../logger';
  * GUARD (P-I, mirrors src/clients/ingestion.ts's HUB_SIM/D1 pattern): both
  * `PLACES_API_KEY` and `HUB_SIM` are read ONCE at module load into top-level
  * consts (not re-read per call) — exactly like ingestion.ts's `ENABLED`. A sim
- * hub (bench/corpus-reflex.sh) launches with `PLACES_API_KEY=""` belt-and-braces
+ * hub launches with `PLACES_API_KEY=""` belt-and-braces
  * AND this module's own `HUB_SIM` check backstops it independently: either one
  * alone is sufficient to force every call to a no-network `null`. Tests that
  * need a specific key/HUB_SIM combination MUST `jest.resetModules()` +
@@ -74,8 +74,8 @@ const BIAS_RADIUS_M = Number(process.env.PLACES_BIAS_RADIUS_M ?? 3000);
 
 // Per-call timeout for each outbound Google request. Deliberately NOT copying
 // forecast.handler.ts's timeout-less axios (P-H) — a stalled Google call must never hang the
-// hub process. This is independent of (and comfortably under) reflex's own overall resolve
-// deadline (PLACES_RESOLVE_DEADLINE_MS, Phase 3) — that's a separate budget on the CALLER side.
+// hub process. This is independent of (and comfortably under) any caller-side resolve
+// deadline — that's a separate budget on the CALLER side.
 const REQUEST_TIMEOUT_MS = 5000;
 
 const GOOGLE_TEXT_SEARCH_URL = 'https://places.googleapis.com/v1/places:searchText';
@@ -83,11 +83,7 @@ const GOOGLE_PLACE_DETAILS_URL = 'https://places.googleapis.com/v1/places';
 
 // ── Types ───────────────────────────────────────────────────────────────────────────────────
 /**
- * The canonical place-fact shape (CF17) — mirrors reflex's `PlaceFact`
- * (reflex/src/decision/venues.ts) VERBATIM field-for-field. The two repos can't share a type
- * import (separate git repos), so this is an independent definition that must stay in lockstep;
- * it round-trips as JSON over `GET /places/*` and reflex's Phase-3 resolver parses it back into
- * its own `PlaceFact`.
+ * The canonical place-fact shape (CF17); it round-trips as JSON over `GET /places/*`.
  */
 export interface PlaceFact {
   name: string;
@@ -362,7 +358,7 @@ async function placeDetails(placeId: string): Promise<PlaceDetailsResult | null>
   };
 }
 
-/** Monomorphic injection point (mirrors reflex's `venueErrandModelCall` convention) — specs
+/** Monomorphic injection point — specs
  *  reassign these two properties to stub the network hermetically. Production code (this
  *  module) never calls `axios` directly outside these two functions. */
 export const placesFetch = { textSearch, placeDetails };

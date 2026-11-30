@@ -1,4 +1,4 @@
-// Assembler + template, with the fetchers injected (no calendar-service, no Open-Meteo).
+// Assembler + template, with the fetchers injected (no calendar backend, no Open-Meteo).
 import { assembleBrief, buildBriefText, BriefFetchers, BriefFacts } from "./assemble";
 
 const fetchers = (over: Partial<BriefFetchers> = {}): BriefFetchers => ({
@@ -51,7 +51,7 @@ describe("assembleBrief", () => {
   it("a calendar failure propagates (the driver retries next tick)", async () => {
     const f = fetchers({
       calendarEvents: async () => {
-        throw new Error("calendar-service 502");
+        throw new Error("agenda 502");
       },
     });
     await expect(assembleBrief("david", "2026-07-02", f)).rejects.toThrow("502");

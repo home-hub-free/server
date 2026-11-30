@@ -1,6 +1,6 @@
 /**
  * /set-effect, /update-effect, /set-effects — the D10 validation + D2 duplicate-guard
- * contract (EFFECT_CREATION_REPAIR.md Phase 2 step 2.3):
+ * contract (EFFECT_CREATION_REPAIR.md):
  *   1. /set-effect and /update-effect validate BEFORE checking for a duplicate — a bad
  *      HH:MM or an empty arm list always 400s, even against a store that already holds
  *      a (bypass-inserted) invalid "duplicate" row;

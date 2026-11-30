@@ -1,8 +1,8 @@
 /**
  * Live room fusion from the hub's three perception sources — the single place that turns the ambient
  * store + vision store + PIR sensors into the fused `rooms` world-model (room-digest.ts). Shared by the
- * agent-facing routes (GET /state, GET /rooms) AND the timer scheduler's person-targeted late-bind
- * (PERCEPTION_TO_AGENT_PLAN §3.5) so "where is this person now?" reads the exact same truth the agent does.
+ * reader-facing routes (GET /state, GET /rooms) AND the timer scheduler's person-targeted late-bind
+ * (PERCEPTION_TO_AGENT_PLAN §3.5) so "where is this person now?" reads the exact same truth the reader does.
  */
 import { sensorNodes } from "../handlers/node.handler";
 import { ambientByZone } from "./ambient.store";
@@ -26,7 +26,7 @@ export function presenceByZone(): Map<string, { zone: string; occupied: boolean;
 }
 
 /** zone -> occupied, for the room-digest fusion. Drops "(unzoned)" (a real zone keys every other source,
- *  and an "(unzoned): occupied" room is meaningless to the agent). */
+ *  and an "(unzoned): occupied" room is meaningless to a consumer). */
 export function pirOccupiedByZone(): Record<string, boolean> {
   const out: Record<string, boolean> = {};
   for (const z of presenceByZone().values()) {

@@ -2,15 +2,13 @@ import type { Arm, Condition, Effect, Op, Trigger } from "./effect.model";
 import type { NormalizedEffect } from "../db/effects-normalize";
 
 /**
- * Flat ↔ dynamic effect adapters (docs/EFFECTS_DYNAMIC.md Stage 1).
+ * Flat ↔ dynamic effect adapters (docs/EFFECTS_DYNAMIC.md).
  *
- * The runtime + storage are now `Effect`-native (trigger + arms). The flat
- * `NormalizedEffect` (`when → set`) survives only as the **boundary DTO** the dashboard,
- * LLM gateway, and state dump still speak — until EFFECTS_DYNAMIC Stage 4 teaches them
- * `trigger + arms` natively (then §7 removes this and `effects-normalize.ts`).
+ * The runtime + storage are `Effect`-native (trigger + arms). The flat
+ * `NormalizedEffect` (`when → set`) is the **boundary DTO** the dashboard speaks.
  *
  * These converters are the seam. They are exact inverses for every rule the flat shape
- * can express, so the legacy HTTP surface round-trips losslessly.
+ * can express, so the flat HTTP surface round-trips losslessly.
  */
 
 /**
@@ -51,7 +49,7 @@ export function flatToEffect(n: NormalizedEffect): Effect {
 /**
  * Dynamic → flat. Only a SINGLE-arm rule is representable in the flat shape; a multi-arm
  * (context-conditioned) rule has no flat equivalent and returns null — the boundary skips
- * it (those only appear once the dashboard/LLM speak the dynamic shape in Stage 4).
+ * it.
  *
  * For a sensor trigger, the flat `when` is reconstructed from the arm's sensor condition
  * on the trigger channel (the inverse of `flatToEffect`); absent one, it defaults to a
@@ -103,10 +101,10 @@ export function effectsToFlatList(effects: Effect[]): NormalizedEffect[] {
 
 /**
  * Parse a wire-shaped dynamic effect (`{ trigger, arms, enabled? }`) into a typed `Effect`
- * (EFFECTS_DYNAMIC Stage 4 native ingest). Tolerant of form-encoded values (strings) via
- * `decode`, so it serves both the LLM `create_effect` tool (well-typed JSON) and a future
- * dashboard form post. The opposite direction of `effectToFlat` — this is what lets the
- * agent author multi-arm, context-conditioned rules the flat shape can't express.
+ * (native ingest). Tolerant of form-encoded values (strings) via
+ * `decode`, so it serves both well-typed JSON and a
+ * form post. The opposite direction of `effectToFlat` — this is what lets the
+ * reader author multi-arm, context-conditioned rules the flat shape can't express.
  */
 export function parseDynamicEffect(raw: any, decode: (v: any) => any = (v) => v): Effect {
   const t = raw?.trigger ?? {};

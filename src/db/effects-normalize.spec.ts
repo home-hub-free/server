@@ -91,8 +91,8 @@ describe("effect normalization (Stage 2 data-contract redesign)", () => {
     expect(normalizeEffect(legacy)).toEqual(normalizeEffect(legacy));
   });
 
-  // Stage 4b: denormalize is the inverse of normalize for every rule normalize can
-  // produce — the invariant the migration relies on for backward-compat reads.
+  // denormalize is the inverse of normalize for every rule normalize can
+  // produce — the invariant the flat reads rely on.
   describe("denormalize (Stage 4b inverse)", () => {
     it("round-trips a cooler temp rule (valueToSet preserved)", () => {
       const legacy = {

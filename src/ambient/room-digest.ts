@@ -1,7 +1,7 @@
 /**
- * Room digest — the hub FUSES its three per-zone perception sources into one world-model the agent reads
- * on GET /state as `rooms` (PERCEPTION_TO_AGENT_PLAN §3.1). This is the abstraction that reconciles the
- * three previously un-joined presence notions (plan G5):
+ * Room digest — the hub FUSES its three per-zone perception sources into one world-model the reader reads
+ * on GET /state as `rooms` (PERCEPTION_TO_AGENT_PLAN §3.1). It reconciles the
+ * three presence notions:
  *
  *   - vision  (camera world-model) — authoritative for WHO and HOW MANY (identity roster + count).
  *   - ambient (satellite mic)      — activity/noise levels + a coarse occupied flag.
@@ -14,7 +14,7 @@
 import type { AmbientDigest } from "./ambient.store";
 import type { RoomPerson, VisionDigest } from "./vision.store";
 
-/** One fused per-zone room — the shape the gateway renders into "Who's around". */
+/** One fused per-zone room — the "who's around" shape served in GET /state. */
 export interface RoomDigest {
   zone: string;
   /** Fused: vision roster OR ambient.occupied OR a firing PIR — the OR of every source. */
@@ -34,7 +34,7 @@ export interface RoomDigest {
   activityLevel?: number;
   /** 0..1 ambient room volume (satellite mic). */
   noiseLevel?: number;
-  /** Which sources contributed — for trust/debug + the agent's grounding confidence. */
+  /** Which sources contributed — for trust/debug + the reader's grounding confidence. */
   source: Array<"vision" | "ambient" | "pir">;
   /** Most-recent observation among the contributing sources. */
   observedAt: string;
@@ -49,7 +49,7 @@ export interface RoomDigestInputs {
 
 /** Fuse the three per-zone perception maps into one `rooms` world-model. A zone is emitted when ANY
  *  source is fresh/active for it (the stores already TTL-prune, so a zone present here has live data);
- *  the gateway applies the prompt's activity threshold + identity confidence gate at render time. */
+ *  the consumer applies its own activity threshold + identity confidence gate. */
 export function roomDigest(inputs: RoomDigestInputs, now = Date.now()): Record<string, RoomDigest> {
   const { ambient, vision, pir } = inputs;
   const zones = new Set<string>([

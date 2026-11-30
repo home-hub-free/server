@@ -91,19 +91,17 @@ export interface IngestionEvent extends EventMeta {
   source: IngestionSource;
   channel: "state" | "sensor" | "declare" | "camera_control";
   /** The node's category ("light", "voice-satellite", …) — additive, device state
-   * blobs only. Lets the wake seam (mqtt-to-agent + the gateway's /agent/event
-   * guard) make CATEGORY-level policy: a voice-satellite's state is telemetry
+   * blobs only. Lets downstream consumers make CATEGORY-level policy: a voice-satellite's state is telemetry
    * about the assistant's own I/O (volume/mic/battery/eco), context like a
    * camera, never a stimulus. Downstream consumers ignore unknown fields. */
   deviceCategory?: string;
 }
 
 /**
- * The Stage-1 flat per-channel event (see docs/DATA_CONTRACTS.md). One node-state
+ * The flat per-channel event (see docs/DATA_CONTRACTS.md). One node-state
  * change projects to one of these PER CHANNEL — atomic, typed, unit-tagged, and
  * self-describing, which is what the memory/LLM layer consumes. Published to
- * `homehub/<zone>/<nodeId>/<channel>` alongside the legacy blob event until
- * Node-RED is cut over.
+ * `homehub/<zone>/<nodeId>/<channel>` alongside the whole-value blob event.
  */
 export interface ChannelEvent extends EventMeta {
   nodeId: string;
@@ -119,15 +117,13 @@ export interface ChannelEvent extends EventMeta {
 
 // Default OFF: the seam exists but emits nothing unless explicitly enabled.
 //
-// HUB_SIM backstop (docs/plans/DATA_INTEGRITY_FOUNDATION.md Phase 1, closes D1): a sim
+// HUB_SIM backstop (docs/plans/DATA_INTEGRITY_FOUNDATION.md): a sim
 // hub must NEVER publish to the shared broker, even if INGESTION_ENABLED leaks in true.
 // `dotenv.config()` (index.ts) loads `.env` from the process's cwd with no override of
 // already-set vars — a sim hub launched as `cd server && HUB_SIM=1 ... exec node
 // dist/index.js` (bench/gate/corpus scripts, or any ad-hoc HUB_SIM=1 probe) sits in the
 // real `server/` dir, so it picks up the real `server/.env` (INGESTION_ENABLED=true)
-// unless the launcher remembers to also pass INGESTION_ENABLED=false. The bench scripts
-// now do (belt-and-braces — see reflex/bench/corpus-reflex.sh + llm-gateway/bench/gate.sh)
-// but a forgotten override (exactly what happened: a manual HUB_SIM=1 probe outside those
+// unless the launcher remembers to also pass INGESTION_ENABLED=false. A forgotten override (exactly what happened: a manual HUB_SIM=1 probe outside those
 // scripts ran for ~37h publishing bench-* fixtures into prod) must stay harmless — hence
 // this line makes HUB_SIM alone sufficient to force the seam off, independent of what
 // INGESTION_ENABLED resolves to. Mirrors node.class.ts's identical guard for the ACK-skip
@@ -135,12 +131,9 @@ export interface ChannelEvent extends EventMeta {
 const ENABLED = process.env.INGESTION_ENABLED === "true" && !process.env.HUB_SIM;
 const MQTT_URL = process.env.MQTT_URL || "mqtt://127.0.0.1:1883";
 
-// Per-channel thresholding (Stage 4c, see docs/DATA_CONTRACTS.md). This replaces
-// the old blanket per-category mute (`SUPPRESSED_CATEGORIES`, which silenced the
-// whole evap-cooler because its continuously-drifting temps woke the agent to
-// evaluate-then-do-nothing). Instead we gate PER CHANNEL: a number channel emits
+// Per-channel thresholding (see docs/DATA_CONTRACTS.md). The gate is PER CHANNEL: a number channel emits
 // only when it moves by ≥ threshold since its last emit; boolean/enum channels
-// emit only on change. So the cooler regains LLM visibility (fan/water toggles,
+// emit only on change. So the cooler stays visible (fan/water toggles,
 // meaningful temp swings) without the sub-0.5°C noise. Override the band via env.
 const NUMBER_THRESHOLD = Number(process.env.INGESTION_NUMBER_THRESHOLD ?? 0.5);
 
@@ -305,7 +298,7 @@ function publishChannel(event: ChannelEvent): void {
 /**
  * Project a node's channels and emit one flat event per channel that clears its
  * threshold gate. Returns the channels actually emitted (so the caller can gate
- * the legacy blob on "did anything meaningful change"). Never throws — channel
+ * the whole-value blob on "did anything meaningful change"). Never throws — channel
  * emits are additive telemetry and must not break a device action.
  */
 function emitChannels(
@@ -341,7 +334,7 @@ function emitChannels(
 }
 
 /**
- * Emit a node's per-channel events (threshold-gated) plus the legacy whole-value
+ * Emit a node's per-channel events (threshold-gated) plus the whole-value
  * blob — but only emit the blob when at least one channel cleared its gate (or the
  * node has no scalar channels, e.g. camera, where the blob is the only signal).
  * This is what lets us drop the old per-category mute: a sub-threshold cooler temp
@@ -390,8 +383,8 @@ export function emitSensorEvent(sensor: SensorLike, source: IngestionSource, met
  * A camera control actuation (PTZ move/preset, imaging write) proxied through the
  * hub (docs/CAMERA_ONVIF_CONTROL_PLAN.md §2) — physical actuation, so it is audited
  * like any device write: `source` dashboard/llm + `meta.actor` for a member session.
- * Publishes on the dedicated `camera_control` channel, which the agent lane drops as
- * pull-lane (an action is not a stimulus — same posture as `motion`/`occupancy`);
+ * Publishes on the dedicated `camera_control` channel
+ * (an action is not a stimulus — same posture as `motion`/`occupancy`);
  * memory keeps it for attribution/mining.
  */
 export function emitCameraControl(

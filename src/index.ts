@@ -1,7 +1,7 @@
 import * as dotenv from "dotenv";
 dotenv.config();
 
-// Run the legacy-JSON -> SQLite migration before any module that reads the DB at
+// Run the JSON -> SQLite migration before any module that reads the DB at
 // import time (assistant singleton, bootstrap sensor). Must stay first.
 import "./db/bootstrap";
 
@@ -20,7 +20,7 @@ import { initIngestion } from "./clients/ingestion";
 
 import http from "http";
 import { initWebSockets } from "./handlers/websockets.handler";
-import { initVAssistantRoutes } from "./routes/v-assistant-routes";
+import { initHouseDataRoutes } from "./routes/house-data-routes";
 import { initWeatherRoutes } from "./routes/weather-routes";
 import { initPlacesRoutes } from "./routes/places-routes";
 import { initGuestsRoutes } from "./routes/guests-routes";
@@ -100,8 +100,8 @@ startPresencePower();
 setOnEffectsChanged(() => rearmTimeEffects());
 initTimeEffects();
 initStateRoutes(app);
-initVAssistantRoutes(app);
-// Auth boundary for the gateway's persisted assistant chats (owner = the signed-in member).
+initHouseDataRoutes(app);
+// The assistant: POST /assistant/ask sends a turn to the reader; chats live in the hub's own tables (owner = the signed-in member).
 initAssistantChatRoutes(app);
 initListenRoutes(app);
 initWeatherRoutes(app);
@@ -116,12 +116,12 @@ initFirmwareRoutes(app);
 initDeviceLogRoutes(app);
 initTimerRoutes(app);
 // LOCAL_AGENDA: the household calendar (events + reminders, one table) — dashboard CRUD on /agenda,
-// the calendar-service-compatible read on /events for reflex + the morning brief.
+// the {ok, events, sources} read on /events for the morning brief.
 initAgendaRoutes(app);
 // Always-on driver for user timers/reminders — fires due ones through the house speaker.
 initTimers();
 // Presence-anchored morning brief (docs/BRIEFING_ROUTINE.md) — default-on, self-gating on the
-// calendar. Skipped for sim instances: it calls out to the REAL calendar-service and can speak.
+// calendar. Skipped for sim instances: it can speak.
 if (!SIM) initBriefing();
 
 // These are optional
