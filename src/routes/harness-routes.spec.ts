@@ -1,15 +1,17 @@
 /**
- * The agent harness door: it runs shell commands on this machine, so it opens for the owner's own session and for
- * nobody else. In-memory SQLite (NODE_ENV=test); the guard is the real one.
+ * Catalina's door in the dashboard: it opens for a signed-in household member and for nobody else, tells the harness
+ * who is asking, and reaches only the dashboard's own routes. In-memory SQLite (NODE_ENV=test); the guard is the real one.
  */
 process.env.HUB_SERVICE_TOKEN = 'test-service-token';
 
-import { requireOwner, isOwner } from '../auth/middleware';
+import http from 'http';
+import { AddressInfo } from 'net';
+import express from 'express';
+import { requireMember, isOwner } from '../auth/middleware';
 import { usersRepo } from '../db/users.repo';
-import { initHarnessRoutes } from './harness-routes';
 
 const david = usersRepo.create({ username: 'david', password: 'x-test-password', displayName: 'David' });
-const ana = usersRepo.create({ username: 'ana', password: 'x-test-password', displayName: 'Ana' });
+const ana = usersRepo.create({ username: 'ana', password: 'x-test-password', displayName: 'Ana María' });
 
 function ask(headers: Record<string, string>) {
   const req: any = { headers };
@@ -17,21 +19,17 @@ function ask(headers: Record<string, string>) {
   res.status = (s: number) => ((res.statusCode = s), res);
   res.json = (b: any) => ((res.body = b), res);
   let passed = false;
-  requireOwner(req, res, () => (passed = true));
+  requireMember(req, res, () => (passed = true));
   return { passed, status: res.statusCode, user: req.user };
 }
 
-describe('the harness door', () => {
-  it('opens for the owner signed in', () => {
-    const r = ask({ authorization: `Bearer ${usersRepo.createSession(david.id)}` });
-    expect(r.passed).toBe(true);
-    expect(r.user.id).toBe('david');
-  });
-
-  it('refuses another member with 403', () => {
-    const r = ask({ authorization: `Bearer ${usersRepo.createSession(ana.id)}` });
-    expect(r.passed).toBe(false);
-    expect(r.status).toBe(403);
+describe("Catalina's door", () => {
+  it('opens for any member signed in', () => {
+    for (const u of [david, ana]) {
+      const r = ask({ authorization: `Bearer ${usersRepo.createSession(u.id)}` });
+      expect(r.passed).toBe(true);
+      expect(r.user.id).toBe(u.id);
+    }
   });
 
   it('refuses a request with no session with 401', () => {
@@ -49,9 +47,67 @@ describe('the harness door', () => {
     expect(isOwner(undefined)).toBe(false);
   });
 
-  it('puts every harness route behind that guard', () => {
-    const seen: any[] = [];
-    initHarnessRoutes({ all: (path: string, guard: any) => seen.push([path, guard]) } as any);
-    expect(seen).toEqual([['/harness/*', requireOwner]]);
+  describe('piped to the harness', () => {
+    const seen: { url: string; headers: http.IncomingHttpHeaders }[] = [];
+    let harness: http.Server, hub: http.Server, base = '';
+
+    beforeAll(async () => {
+      harness = http.createServer((req, res) => { seen.push({ url: req.url || '', headers: req.headers }); res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"ok":true}'); });
+      await new Promise<void>((r) => harness.listen(0, '127.0.0.1', r));
+      process.env.HARNESS_URL = `http://127.0.0.1:${(harness.address() as AddressInfo).port}`;
+      const { initHarnessRoutes } = await import('./harness-routes');
+      const app = express(); initHarnessRoutes(app);
+      hub = app.listen(0, '127.0.0.1');
+      await new Promise<void>((r) => hub.once('listening', r));
+      base = `http://127.0.0.1:${(hub.address() as AddressInfo).port}`;
+    });
+    afterAll(() => { harness.close(); hub.close(); });
+
+    const as = (user: { id: string }, path: string, headers: Record<string, string> = {}) =>
+      new Promise<{ status: number }>((resolve, reject) => {
+        http.get(base + path, { headers: { authorization: `Bearer ${usersRepo.createSession(user.id)}`, ...headers } }, (res) => { res.resume(); res.on('end', () => resolve({ status: res.statusCode || 0 })); }).on('error', reject);
+      });
+
+    it('names the member to the harness, and never passes on a name the browser sent', async () => {
+      seen.length = 0;
+      const r = await as(ana, '/harness/sessions?voice=1', { 'x-hub-user-id': 'david', 'x-hub-user-owner': '1' });
+      expect(r.status).toBe(200);
+      expect(seen[0].url).toBe('/sessions?voice=1');
+      expect(seen[0].headers['x-hub-user-id']).toBe('ana');
+      expect(seen[0].headers['x-hub-user-name']).toBe(encodeURIComponent('Ana María'));
+      expect(seen[0].headers['x-hub-user-owner']).toBe('0');
+      expect(seen[0].headers['x-hub-service-token']).toBe('test-service-token');
+      expect(seen[0].headers.authorization).toBeUndefined();
+    });
+
+    it('marks the owner', async () => {
+      seen.length = 0;
+      await as(david, '/harness/info');
+      expect(seen[0].headers['x-hub-user-owner']).toBe('1');
+    });
+
+    it("lets a laptop's answers to the machine's tools through", async () => {
+      seen.length = 0;
+      expect((await as(david, '/harness/sessions/abc/remote')).status).toBe(200);
+      expect(seen.map((s) => s.url)).toEqual(['/sessions/abc/remote']);
+    });
+
+    it('lets dev mode through (the harness lets only the owner switch it)', async () => {
+      seen.length = 0;
+      expect((await as(david, '/harness/devmode')).status).toBe(200);
+      expect(seen.map((s) => s.url)).toEqual(['/devmode']);
+    });
+
+    it('lets the box view through (`catalina status`; the harness shows it only to the owner)', async () => {
+      seen.length = 0;
+      expect((await as(david, '/harness/box')).status).toBe(200);
+      expect(seen.map((s) => s.url)).toEqual(['/box']);
+    });
+
+    it("does not reach a room's door or anything else of the harness", async () => {
+      seen.length = 0;
+      for (const path of ['/harness/house/turn', '/harness/house/reset', '/harness/health', '/harness/sessions/abc/unknown']) expect((await as(david, path)).status).toBe(404);
+      expect(seen).toEqual([]);
+    });
   });
 });

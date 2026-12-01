@@ -21,7 +21,7 @@ export function initAuthRoutes(app: Express) {
     }
     const token = usersRepo.createSession(row.id);
     const user = usersRepo.getById(row.id);
-    // `owner` tells the dashboard whether to show the agent harness (the hub enforces it either way).
+    // `owner` tells the dashboard whether to show what is the owner's in Catalina's tab (the harness enforces it either way).
     return res.json({ token, user: user && { ...user, owner: isOwner(user) } });
   });
 

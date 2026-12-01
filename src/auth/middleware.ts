@@ -76,22 +76,19 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
   res.status(401).json({ error: "unauthorized" });
 }
 
-/** The one member who administers the house: the agent harness (routes/harness-routes.ts) is theirs alone. */
+/** The one member who administers the house: in Catalina's conversations (routes/harness-routes.ts) the machine's
+ *  tools, the harness's files and the rooms' spoken conversations are theirs alone. */
 export const OWNER_ID = process.env.HUB_OWNER || "david";
 export const isOwner = (user?: PublicUser): boolean => !!user && user.id === OWNER_ID;
 
 /**
- * Require the owner's own session. A member who is not the owner gets 403; the service
- * token does not pass (it is not a person).
+ * Require a household member's own session. The service token does not pass: it is not a
+ * person, and what sits behind this guard belongs to one.
  */
-export function requireOwner(req: Request, res: Response, next: NextFunction): void {
+export function requireMember(req: Request, res: Response, next: NextFunction): void {
   const user = usersRepo.resolveSession(readToken(req));
   if (!user) {
     res.status(401).json({ error: "unauthorized" });
-    return;
-  }
-  if (!isOwner(user)) {
-    res.status(403).json({ error: "owner only" });
     return;
   }
   req.user = user;

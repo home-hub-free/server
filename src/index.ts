@@ -35,6 +35,7 @@ import { initDeviceLogRoutes } from "./routes/device-log-routes";
 import { initTimerRoutes } from "./routes/timer-routes";
 import { initAgendaRoutes } from "./routes/agenda-routes";
 import { initHarnessRoutes } from "./routes/harness-routes";
+import { initCatalinaCliRoutes } from "./routes/catalina-cli-routes";
 import { initListenRoutes } from "./routes/listen-routes";
 import { initCameraRoutes } from "./routes/camera-routes";
 import { initPrinterRoutes } from "./routes/printer-routes";
@@ -59,7 +60,7 @@ const SIM = !!process.env.HUB_SIM;
 
 app.use(cors());
 app.options("*", cors());
-// The agent harness (owner only) is piped through as it comes, so it is mounted before the JSON body parser.
+// Catalina in the dashboard (the harness, for a signed-in member) is piped through as it comes, so it is mounted before the JSON body parser.
 initHarnessRoutes(app);
 app.use(express.json());
 app.use(express.static("public"));
@@ -114,6 +115,8 @@ initPrinterRoutes(app);
 ensureFirmwareStore();
 initFirmwareRoutes(app);
 initDeviceLogRoutes(app);
+// The `catalina` command for a dev machine's terminal: install, update (harness/cli/catalina).
+initCatalinaCliRoutes(app);
 initTimerRoutes(app);
 // LOCAL_AGENDA: the household calendar (events + reminders, one table) — dashboard CRUD on /agenda,
 // the {ok, events, sources} read on /events for the morning brief.
