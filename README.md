@@ -3,7 +3,7 @@ title: home-hub-free server (the hub)
 summary: Overview of the central hub — Express on :8088 + Socket.IO, a local SQLite control plane, the ESP fleet contract, and the ingestion seam to the AI layer; contracts are authoritative in CLAUDE.md.
 status: LIVE
 owner: server
-updated: 2026-07-14
+updated: 2026-11-30
 tags: [server, hub, api]
 ---
 
@@ -28,12 +28,13 @@ voice/assistant layer, and the physical ESP device fleet. TypeScript + Express o
   (motion → light, temp → cooler); the orchestrator fires them.
 - **Serves the dashboard.** Config mutations, manual device control (`/device-update`), and
   live updates over Socket.IO (`device-update` / `sensor-update` / `*-declare`).
-- **Carries the assistant.** `POST /assistant/ask` sends a typed or spoken turn to the reader and
-  keeps chats in the hub's own tables; the agenda, timers, lists and guests live here too.
+- **Keeps the household's things.** The agenda, timers, lists and guests live here.
+- **Is the door to the harness's Gemma tab.** `/harness/*` is piped to the harness service (`harness/`, :8146, the
+  house's brain) for the owner's session only (`requireOwner`, `HUB_OWNER`).
 - **Feeds the AI layer.** A producer-only **ingestion seam** publishes every authoritative
   state change to MQTT for the memory/LLM services — the hub never reads their stores.
 - **Fronts household login.** `users` / `sessions` with scrypt-hashed passwords and bearer
-  tokens; a `HUB_SERVICE_TOKEN` for trusted internal callers (the reader, the scheduler).
+  tokens; a `HUB_SERVICE_TOKEN` for trusted internal callers (the harness, the listen service, the scheduler).
 
 ## Architecture at a glance
 

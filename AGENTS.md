@@ -3,7 +3,7 @@ title: AGENTS — server (the hub)
 summary: Read-first pointers for the hub — the authoritative contracts live in the root CLAUDE.md; the DB is local by design; every state change goes through the source-tagged ingestion seam.
 status: LIVE
 owner: server
-updated: 2026-07-14
+updated: 2026-11-30
 tags: [server, agents, meta]
 ---
 
@@ -31,14 +31,14 @@ home.
 
 - **The DB is local to the hub by design.** The control plane must keep working when the
   memory/LLM services are down — never make an actuation path depend on MQTT, memory-service, or
-  the reader being up. SQLite (`better-sqlite3`) is synchronous and local; keep it that way.
+  the harness being up. SQLite (`better-sqlite3`) is synchronous and local; keep it that way.
 - **Every authoritative state change goes through the ingestion seam** (`src/clients/ingestion.ts`)
   with the correct `source`. A device write that skips `emitDeviceState` / `emitSensorEvent` is
   invisible to the AI layer — that's a bug. Emits are fire-and-forget and must never throw into
   a device action.
 - **`PRECISION_CATEGORIES` own their value** — on first ping the hub does NOT push its stored value
   to `blinds` / `camera`; the device is the source of truth.
-- **`manualTrigger` latches the `manual` lock only for `source === "dashboard"`** — reader/system
+- **`manualTrigger` latches the `manual` lock only for `source === "dashboard"`** — harness/system
   writes actuate without disabling automations. Preserve this asymmetry.
 - **The ESP fleet is never authenticated** — firmware/reporting routes and all GET reads stay
   open. Only dashboard config mutations and `/auth/*` are gated.

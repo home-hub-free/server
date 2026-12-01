@@ -15,6 +15,12 @@ import path from "path";
 const logSpy = jest.fn();
 jest.mock("../logger", () => ({ log: (...a: any[]) => logSpy(...a), EVENT_TYPES: { error: "[ERROR]" } }));
 
+const roster: Record<string, { ip?: string }> = {};
+jest.mock("../handlers/node.handler", () => ({
+  findNode: (id: string) => roster[id],
+  pullIpFromAddress: (a: string) => a.split(":").pop(),
+}));
+
 import { initFirmwareRoutes, imageChip } from "./firmware-routes";
 
 type Handler = (req: any, res: any) => any;
@@ -31,11 +37,11 @@ function fakeRes() {
   return res;
 }
 
-function get(category: string, opts: { chip?: string; esp8266?: string; esp32?: string } = {}) {
+function get(category: string, opts: { chip?: string; esp8266?: string; esp32?: string; ip?: string } = {}) {
   const headers: Record<string, string> = {};
   if (opts.esp8266 !== undefined) headers["x-esp8266-version"] = opts.esp8266;
   if (opts.esp32 !== undefined) headers["x-esp32-version"] = opts.esp32;
-  const req = { params: { category }, query: opts.chip ? { chip: opts.chip } : {}, headers };
+  const req = { params: { category }, query: opts.chip ? { chip: opts.chip } : {}, headers, ip: opts.ip };
   const res = fakeRes();
   handlers["GET /firmware/:category"](req, res);
   return res;
@@ -163,5 +169,43 @@ describe("GET /firmware/:category — per chip", () => {
     manifest({});
     expect(get("blinds", { chip: "esp8266", esp8266: "1" }).statusCode).toBe(404);
     expect(get("blinds", { chip: "../x" }).statusCode).toBe(400);
+  });
+});
+
+describe("GET /firmware/:category — a trial build for one unit", () => {
+  const trials = (t: any) => fs.writeFileSync(path.join(store, "trials.json"), JSON.stringify(t));
+  beforeEach(() => {
+    for (const k of Object.keys(roster)) delete roster[k];
+    roster["aa11"] = { ip: "192.168.1.94" };
+    roster["bb22"] = { ip: "192.168.1.253" };
+    stage("voice-satellite/esp32s3/firmware.bin", idfImage(9, "fleet"));
+    stage("voice-satellite/esp32s3/only-aa11/firmware.bin", idfImage(9, "trial"));
+    manifest({ "voice-satellite@esp32s3": "20261127.3" });
+  });
+
+  it("the named unit gets the trial build and every other unit the category's", () => {
+    trials({ "voice-satellite@esp32s3": { device: "aa11", version: "20261130.1" } });
+    const one = get("voice-satellite", { chip: "esp32s3", esp32: "20261127.3", ip: "::ffff:192.168.1.94" });
+    expect(tagOf(one)).toBe("trial");
+    const other = get("voice-satellite", { chip: "esp32s3", esp32: "20261127.3", ip: "::ffff:192.168.1.253" });
+    expect(other.statusCode).toBe(304);
+    expect(tagOf(get("voice-satellite", { chip: "esp32s3", esp32: "20260101.1", ip: "::ffff:192.168.1.253" }))).toBe("fleet");
+  });
+
+  it("the unit on its trial build is current, and is not handed the category's build", () => {
+    trials({ "voice-satellite@esp32s3": { device: "aa11", version: "20261130.1" } });
+    expect(get("voice-satellite", { chip: "esp32s3", esp32: "20261130.1", ip: "192.168.1.94" }).statusCode).toBe(304);
+  });
+
+  it("with the trial ended the unit returns to the category's build", () => {
+    trials({});
+    expect(tagOf(get("voice-satellite", { chip: "esp32s3", esp32: "20261130.1", ip: "192.168.1.94" }))).toBe("fleet");
+  });
+
+  it("a trial whose unit is unknown, or whose build is missing, serves the category's build", () => {
+    trials({ "voice-satellite@esp32s3": { device: "zz99", version: "20261130.1" } });
+    expect(get("voice-satellite", { chip: "esp32s3", esp32: "20261127.3", ip: "192.168.1.94" }).statusCode).toBe(304);
+    trials({ "voice-satellite@esp32s3": { device: "bb22", version: "20261130.1" } });
+    expect(get("voice-satellite", { chip: "esp32s3", esp32: "20261127.3", ip: "192.168.1.253" }).statusCode).toBe(304);
   });
 });

@@ -17,7 +17,7 @@ import { presenceByZone } from "../ambient/live-rooms";
  *
  * Debounce is asymmetric, matching the cost of being wrong:
  *  - occupied: pushed IMMEDIATELY on the sensor edge (a person walking in must
- *    find the mic awake before they finish saying "Casita");
+ *    find the mic awake before they finish saying "Catalina");
  *  - empty: pushed only after the zone has been continuously empty for
  *    SAT_ECO_GRACE_MIN minutes (default 10 — a PIR goes quiet while someone
  *    reads on the couch; the hub-side 10 s sensor grace is far too short).

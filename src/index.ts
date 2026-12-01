@@ -34,7 +34,7 @@ import { initFirmwareRoutes, ensureFirmwareStore } from "./routes/firmware-route
 import { initDeviceLogRoutes } from "./routes/device-log-routes";
 import { initTimerRoutes } from "./routes/timer-routes";
 import { initAgendaRoutes } from "./routes/agenda-routes";
-import { initAssistantChatRoutes } from "./routes/assistant-chat-routes";
+import { initHarnessRoutes } from "./routes/harness-routes";
 import { initListenRoutes } from "./routes/listen-routes";
 import { initCameraRoutes } from "./routes/camera-routes";
 import { initPrinterRoutes } from "./routes/printer-routes";
@@ -57,9 +57,11 @@ const PORT = Number(process.env.HUB_PORT ?? 8088);
 // or collide on a port. The DB is already isolated via HUB_DB_PATH.
 const SIM = !!process.env.HUB_SIM;
 
-app.use(express.json());
 app.use(cors());
 app.options("*", cors());
+// The agent harness (owner only) is piped through as it comes, so it is mounted before the JSON body parser.
+initHarnessRoutes(app);
+app.use(express.json());
 app.use(express.static("public"));
 const server = http.createServer(app);
 
@@ -101,8 +103,6 @@ setOnEffectsChanged(() => rearmTimeEffects());
 initTimeEffects();
 initStateRoutes(app);
 initHouseDataRoutes(app);
-// The assistant: POST /assistant/ask sends a turn to the reader; chats live in the hub's own tables (owner = the signed-in member).
-initAssistantChatRoutes(app);
 initListenRoutes(app);
 initWeatherRoutes(app);
 initPlacesRoutes(app);

@@ -222,8 +222,11 @@ export function initAgendaRoutes(app: Express) {
 
   app.delete("/agenda/:id", requireAuth, (req: Request, res: Response) => {
     const id = String(req.params.id);
+    // Looked at before it is removed: a timer's id used to be cancelled here and then answered "not found".
+    const existing = AgendaDB.get(id);
+    if (!existing || !WRITABLE_KINDS.has(existing.kind)) return res.status(404).send({ ok: false, error: "no agenda entry with that id" });
     const row = AgendaDB.remove(id);
-    if (!row || !WRITABLE_KINDS.has(row.kind)) return res.status(404).send({ ok: false, error: "no agenda entry with that id" });
+    if (!row) return res.status(404).send({ ok: false, error: "no agenda entry with that id" });
     log(EVENT_TYPES.info, [`[agenda] removed ${row.kind} ${row.id} "${row.title ?? row.message}"`]);
     notifyAgendaChanged({ reason: "cancel", id });
     res.send({ ok: true });

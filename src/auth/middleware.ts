@@ -76,6 +76,28 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
   res.status(401).json({ error: "unauthorized" });
 }
 
+/** The one member who administers the house: the agent harness (routes/harness-routes.ts) is theirs alone. */
+export const OWNER_ID = process.env.HUB_OWNER || "david";
+export const isOwner = (user?: PublicUser): boolean => !!user && user.id === OWNER_ID;
+
+/**
+ * Require the owner's own session. A member who is not the owner gets 403; the service
+ * token does not pass (it is not a person).
+ */
+export function requireOwner(req: Request, res: Response, next: NextFunction): void {
+  const user = usersRepo.resolveSession(readToken(req));
+  if (!user) {
+    res.status(401).json({ error: "unauthorized" });
+    return;
+  }
+  if (!isOwner(user)) {
+    res.status(403).json({ error: "owner only" });
+    return;
+  }
+  req.user = user;
+  next();
+}
+
 /**
  * For the shared actuation route (`/device-update`): a *dashboard* write must be
  * a logged-in member (so we can attribute it), but the reader and the

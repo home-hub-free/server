@@ -1,7 +1,7 @@
 import { Express } from "express";
 import { usersRepo, UserPrefs } from "../db/users.repo";
 import { verifyPassword } from "../auth/passwords";
-import { requireAuth } from "../auth/middleware";
+import { isOwner, requireAuth } from "../auth/middleware";
 
 /**
  * Simple household login. Password + opaque bearer token; a seeded roster
@@ -20,7 +20,9 @@ export function initAuthRoutes(app: Express) {
       return res.status(401).json({ error: "invalid credentials" });
     }
     const token = usersRepo.createSession(row.id);
-    return res.json({ token, user: usersRepo.getById(row.id) });
+    const user = usersRepo.getById(row.id);
+    // `owner` tells the dashboard whether to show the agent harness (the hub enforces it either way).
+    return res.json({ token, user: user && { ...user, owner: isOwner(user) } });
   });
 
   app.post("/auth/logout", requireAuth, (req, res) => {
@@ -34,7 +36,7 @@ export function initAuthRoutes(app: Express) {
   });
 
   app.get("/auth/me", requireAuth, (req, res) => {
-    res.json({ user: req.user });
+    res.json({ user: req.user && { ...req.user, owner: isOwner(req.user) } });
   });
 
   // Self-service password change: the signed-in member proves their current

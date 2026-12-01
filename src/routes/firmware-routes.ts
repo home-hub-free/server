@@ -3,6 +3,7 @@ import fs from "fs";
 import path from "path";
 import crypto from "crypto";
 import { log, EVENT_TYPES } from "../logger";
+import { findNode, pullIpFromAddress } from "../handlers/node.handler";
 
 /**
  * Pull-based OTA endpoint. Devices (via HomeHubDevice::checkForUpdate) call
@@ -31,6 +32,14 @@ import { log, EVENT_TYPES } from "../logger";
  *
  * Category is the device's firmware name with '/' sanitized to '-'
  * (e.g. "temp/humidity" -> "temp-humidity"), matching the firmware key.
+ *
+ * A trial build for ONE unit (`./hub publish --only <deviceId> <name>`):
+ *   server/firmware/trials.json                              { "<category>@<chip>": { "device": "<id>", "version": "<v>" } }
+ *   server/firmware/<category>/<chip>/only-<id>/firmware.bin
+ * The unit is told apart by the address it asks from (the roster's ip for that id).
+ * While a trial exists that unit gets the trial build and never the category's;
+ * every other unit is served as before. `./hub publish --end-trial <name>` removes
+ * the trial and the unit returns to the category's build at its next check.
  */
 
 function firmwareDir(): string {
@@ -56,6 +65,31 @@ function readManifest(): Record<string, string> {
   } catch {
     return {};
   }
+}
+
+interface Trial {
+  device: string;
+  version: string;
+}
+
+function readTrials(): Record<string, Trial> {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(firmwareDir(), "trials.json"), "utf8"));
+  } catch {
+    return {};
+  }
+}
+
+/** The trial build this requester is the one unit of, or null. */
+function pickTrial(category: string, chip: string | null, address: string | undefined): (Pick & Trial) | null {
+  if (!chip || !address) return null;
+  const key = `${category}@${chip}`;
+  const trial = readTrials()[key];
+  if (!trial || !/^[A-Za-z0-9_-]+$/.test(String(trial.device)) || !trial.version) return null;
+  const node = findNode(trial.device);
+  if (!node?.ip || node.ip !== pullIpFromAddress(address)) return null;
+  const binPath = path.join(firmwareDir(), category, chip, `only-${trial.device}`, "firmware.bin");
+  return fs.existsSync(binPath) ? { key: `${key} only ${trial.device}`, binPath, ...trial } : null;
 }
 
 // ESP-IDF image header: magic 0xE9 at 0, wp_pin at 8 (esptool writes 0xEE), chip_id
@@ -126,11 +160,12 @@ export function initFirmwareRoutes(app: Express) {
     const chip = rawChip || (esp8266Version !== undefined ? "esp8266" : null);
 
     const manifest = readManifest();
-    const pick = pickBuild(category, chip, manifest);
+    const trial = pickTrial(category, chip, request.ip);
+    const pick = trial ?? pickBuild(category, chip, manifest);
     if (!pick) {
       return response.status(404).send("no firmware published for category");
     }
-    const published = manifest[pick.key];
+    const published = trial ? trial.version : manifest[pick.key];
 
     const current = esp8266Version || (request.headers["x-esp32-version"] as string) || "";
 
@@ -150,7 +185,7 @@ export function initFirmwareRoutes(app: Express) {
     const md5 = crypto.createHash("md5").update(bin).digest("hex");
     // Delivery record: a device is pulling a new build (current -> published).
     log(EVENT_TYPES.info, [
-      `OTA: serving ${category} v${published} (${bin.length} bytes) to ${request.ip}` +
+      `OTA: serving ${pick.key} v${published} (${bin.length} bytes) to ${request.ip}` +
         (current ? ` [was v${current}]` : ""),
     ]);
     response.setHeader("Content-Type", "application/octet-stream");

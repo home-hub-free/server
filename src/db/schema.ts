@@ -168,31 +168,4 @@ export function applySchema(db: DatabaseType.Database): void {
 
   db.exec("CREATE INDEX IF NOT EXISTS idx_effects_trigger ON effects(trigger_node);");
   db.exec("CREATE INDEX IF NOT EXISTS idx_timers_notify ON timers(status, notify_at);");
-
-  // Assistant chats: every conversation a member has with the house, typed in the dashboard or spoken to a
-  // satellite, kept here so the dashboard can show it back. One open (not closed) chat per member and surface
-  // is the live one. `offer` carries the reader's open offer between turns of a dashboard chat.
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS assistant_chats (
-      id          TEXT PRIMARY KEY,
-      owner       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      surface     TEXT NOT NULL,              -- 'dashboard' | 'voice'
-      zone        TEXT,
-      title       TEXT NOT NULL DEFAULT '',
-      offer       TEXT,
-      started_at  TEXT NOT NULL,
-      updated_at  TEXT NOT NULL,
-      closed_at   TEXT
-    );
-    CREATE TABLE IF NOT EXISTS assistant_turns (
-      id           INTEGER PRIMARY KEY AUTOINCREMENT,
-      chat_id      TEXT NOT NULL REFERENCES assistant_chats(id) ON DELETE CASCADE,
-      role         TEXT NOT NULL,             -- 'user' | 'assistant'
-      content      TEXT NOT NULL,
-      speaker_name TEXT,
-      ts           TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_assistant_chats_owner ON assistant_chats(owner, updated_at);
-    CREATE INDEX IF NOT EXISTS idx_assistant_turns_chat ON assistant_turns(chat_id, id);
-  `);
 }
