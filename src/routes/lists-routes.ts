@@ -1,5 +1,5 @@
 import { Express } from "express";
-import { listsRepo } from "../db/lists.repo";
+import { listsRepo, REMOVED_HOW } from "../db/lists.repo";
 import { requireAuth } from "../auth/middleware";
 
 /**
@@ -22,6 +22,9 @@ function changed(list?: string) {
 export function initListsRoutes(app: Express) {
   app.get("/lists", (_req, res) => res.json({ ok: true, lists: listsRepo.list() }));
 
+  // Every item a list ever held and how it left (`?list=` one list). Open like every hub GET: item names only.
+  app.get("/lists/history", (req, res) => res.json({ ok: true, history: listsRepo.history(req.query.list ? String(req.query.list) : undefined) }));
+
   app.get("/lists/:id", (req, res) => {
     const l = listsRepo.get(String(req.params.id));
     return l ? res.json({ ok: true, list: l }) : res.status(404).json({ ok: false, error: "not found" });
@@ -39,9 +42,11 @@ export function initListsRoutes(app: Express) {
   });
 
   app.post("/lists/items", requireAuth, (req, res) => {
-    const { list, text } = req.body || {};
+    const { list, text, by } = req.body || {};
+    // Who added it: a signed-in member is named by the hub itself; an internal caller (service token) says who it is.
+    const who = (req as any).user?.id ? String((req as any).user.id) : by ? String(by).slice(0, 40) : "service";
     try {
-      const out = listsRepo.addItem(String(list || "pendientes"), String(text ?? ""));
+      const out = listsRepo.addItem(String(list || "pendientes"), String(text ?? ""), who);
       changed(String(list || "pendientes"));
       return res.json({ ok: true, ...out });
     } catch (e: any) {
@@ -50,7 +55,11 @@ export function initListsRoutes(app: Express) {
   });
 
   app.delete("/lists/items/:itemId", requireAuth, (req, res) => {
-    const ok = listsRepo.removeItem(Number(req.params.itemId));
+    // How it left: `?how=done|removed|undone`. Unsaid, a member's removal is the dashboard's check mark (done) and an
+    // internal caller's is a plain take-off (removed).
+    const asked = String(req.query?.how ?? "");
+    const how = (REMOVED_HOW as readonly string[]).includes(asked) ? asked : (req as any).user?.id ? "done" : "removed";
+    const ok = listsRepo.removeItem(Number(req.params.itemId), how);
     if (ok) changed();
     return res.status(ok ? 200 : 404).json({ ok });
   });

@@ -54,6 +54,22 @@ describe("/lists", () => {
     expect(call("GET /lists/:id", { params: { id: "super" } }).statusCode).toBe(404);
   });
 
+  it("keeps every item a list held: who added it, and when and how it left", () => {
+    const add = (text: string, req: any = {}) => call("POST /lists/items", { body: { list: "mandado", text, ...req.body }, ...(req.user ? { user: req.user } : {}) }).body.item.id;
+    const milk = add("leche", { user: { id: "ana" } });
+    const toppers = add("toppers", { body: { by: "offer" } });
+    const bread = add("pan", { body: { by: "catalina" } });
+    add("huevo");
+    call("DELETE /lists/items/:itemId", { params: { itemId: String(milk) }, user: { id: "ana" } });       // the dashboard's check mark
+    call("DELETE /lists/items/:itemId", { params: { itemId: String(toppers) }, query: { how: "undone" } });  // a mistaken yes taken back
+    call("DELETE /lists/items/:itemId", { params: { itemId: String(bread) } });                             // taken off by voice
+    call("DELETE /lists/:id/items", { params: { id: "mandado" } });
+    const h = call("GET /lists/history", { query: { list: "Mandado" } }).body.history;
+    expect(h.map((r: any) => [r.text, r.addedBy, r.removedHow])).toEqual([["leche", "ana", "done"], ["toppers", "offer", "undone"], ["pan", "catalina", "removed"], ["huevo", "service", "cleared"]]);
+    expect(h.every((r: any) => r.listName === "mandado" && r.removedAt)).toBe(true);
+    expect(call("GET /lists/history").body.history.length).toBeGreaterThanOrEqual(4);
+  });
+
   it("refuses an empty item and defaults to «pendientes» without a list name", () => {
     expect(call("POST /lists/items", { body: { list: "x", text: "  " } }).statusCode).toBe(400);
     expect(call("POST /lists/items", { body: { text: "llamar al plomero" } }).body.list.id).toBe("pendientes");

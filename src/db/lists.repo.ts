@@ -8,6 +8,9 @@ import { slugifyName } from "./guests.repo";
  */
 export interface ListItem { id: number; text: string; createdAt: string }
 export interface List { id: string; name: string; items: ListItem[]; createdAt: string }
+/** One item a list held, with how it left (null while it is still on the list). */
+export interface ListHistoryRow { id: number; itemId: number | null; list: string; listName: string; text: string; addedAt: string; addedBy: string | null; removedAt: string | null; removedHow: string | null }
+export const REMOVED_HOW = ["done", "removed", "undone"] as const;
 
 const listsStmt = db.prepare("SELECT * FROM lists ORDER BY name COLLATE NOCASE ASC");
 const listByIdStmt = db.prepare("SELECT * FROM lists WHERE id = ?");
@@ -18,6 +21,11 @@ const insertItemStmt = db.prepare("INSERT INTO list_items (list_id, text) VALUES
 const itemByIdStmt = db.prepare("SELECT * FROM list_items WHERE id = ?");
 const deleteItemStmt = db.prepare("DELETE FROM list_items WHERE id = ?");
 const clearStmt = db.prepare("DELETE FROM list_items WHERE list_id = ?");
+const histAddStmt = db.prepare("INSERT INTO list_history (item_id, list_id, list_name, text, added_at, added_by) VALUES (?, ?, ?, ?, ?, ?)");
+const histItemGoneStmt = db.prepare("UPDATE list_history SET removed_at = datetime('now'), removed_how = ? WHERE item_id = ? AND removed_at IS NULL");
+const histListGoneStmt = db.prepare("UPDATE list_history SET removed_at = datetime('now'), removed_how = ? WHERE list_id = ? AND removed_at IS NULL");
+const histAllStmt = db.prepare("SELECT * FROM list_history ORDER BY id ASC");
+const histOfListStmt = db.prepare("SELECT * FROM list_history WHERE list_id = ? ORDER BY id ASC");
 
 function hydrate(row: any): List {
   const items = (itemsStmt.all(row.id) as any[]).map((i) => ({ id: i.id, text: i.text, createdAt: i.created_at }));
@@ -40,25 +48,42 @@ export class ListsRepo {
     return this.get(id)!;
   }
 
-  addItem(listName: string, text: string): { list: List; item: ListItem } {
+  /** `by`: who added it (a member's id, 'offer', 'catalina'), kept in the list's history. */
+  addItem(listName: string, text: string, by?: string): { list: List; item: ListItem } {
     const t = String(text ?? "").trim();
     if (!t) throw new Error("item text required");
     const list = this.ensure(listName);
     const info = insertItemStmt.run(list.id, t);
     const row = itemByIdStmt.get(info.lastInsertRowid) as any;
+    histAddStmt.run(row.id, list.id, list.name, row.text, row.created_at, by ?? null);
     return { list: this.get(list.id)!, item: { id: row.id, text: row.text, createdAt: row.created_at } };
   }
 
-  removeItem(id: number): boolean { return deleteItemStmt.run(id).changes > 0; }
+  /** `how` it left the list (REMOVED_HOW), kept in the list's history. */
+  removeItem(id: number, how: string = "removed"): boolean {
+    const ok = deleteItemStmt.run(id).changes > 0;
+    if (ok) histItemGoneStmt.run(how, id);
+    return ok;
+  }
 
   clear(idOrName: string): number {
     const l = this.get(idOrName);
-    return l ? clearStmt.run(l.id).changes : 0;
+    if (!l) return 0;
+    histListGoneStmt.run("cleared", l.id);
+    return clearStmt.run(l.id).changes;
   }
 
   remove(idOrName: string): boolean {
     const l = this.get(idOrName);
-    return l ? deleteListStmt.run(l.id).changes > 0 : false;
+    if (!l) return false;
+    histListGoneStmt.run("list_removed", l.id);
+    return deleteListStmt.run(l.id).changes > 0;
+  }
+
+  /** Every item a list ever held (all lists when none is named), oldest first. */
+  history(idOrName?: string): ListHistoryRow[] {
+    const rows = (idOrName ? histOfListStmt.all(slugifyName(idOrName)) : histAllStmt.all()) as any[];
+    return rows.map((r) => ({ id: r.id, itemId: r.item_id, list: r.list_id, listName: r.list_name, text: r.text, addedAt: r.added_at, addedBy: r.added_by, removedAt: r.removed_at, removedHow: r.removed_how }));
   }
 }
 
