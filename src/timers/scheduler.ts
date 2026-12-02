@@ -28,6 +28,8 @@ export type Announce = (text: string, zone?: string | null) => void;
  *  dashboard/phone-note store can replace it). The contract is "never speak it to the wrong room / an
  *  empty house". */
 export type QuietSurface = (timer: TimerRow) => void;
+/** Says a reminder to a person in the room where they are, with the house's manners (the listen service). */
+export type Remind = (text: string, zone: string, person: string) => void;
 /** Performs one deferred device write when its row fires; injectable for tests. */
 export type Actuate = (action: TimerAction, timer: TimerRow) => void;
 
@@ -76,7 +78,7 @@ export function fireDue(
   now: Date,
   announce: Announce,
   repo: TimersRepo = sharedRepo,
-  opts: { rooms?: Record<string, RoomDigest>; quietSurface?: QuietSurface; actuate?: Actuate } = {},
+  opts: { rooms?: Record<string, RoomDigest>; quietSurface?: QuietSurface; actuate?: Actuate; remind?: Remind } = {},
 ): TimerRow[] {
   const quietSurface = opts.quietSurface ?? defaultQuietSurface;
   const actuate = opts.actuate ?? defaultActuate;
@@ -101,7 +103,10 @@ export function fireDue(
     const line = t.message ?? (t.kind === "event" ? eventAnnouncement(t, now) : null);
     if (line) {
       try {
-        if (plan.action === "announce") announce(line, plan.zone);
+        // A line for a person, in the room where they are, goes with the house's manners (attention first when
+        // the room is talking); a timer and a line for the whole house just speak.
+        if (plan.action === "announce" && t.for_person && plan.zone && opts.remind) opts.remind(line, plan.zone, t.for_person);
+        else if (plan.action === "announce") announce(line, plan.zone);
         else quietSurface({ ...t, message: line }); // undeliverable personal line → quiet surface, never broadcast
       } catch {
         // A failing speaker/surface must not wedge the tick or re-fire the timer.
@@ -181,7 +186,7 @@ export function initTimers(announce?: Announce, intervalMs = 5000): void {
   const sink = announce ?? defaultAnnounce;
   handle = setInterval(() => {
     try {
-      fireDue(new Date(), sink);
+      fireDue(new Date(), sink, undefined, announce ? {} : { remind: defaultRemind });
     } catch {
       // never let a tick error kill the interval
     }
@@ -216,6 +221,17 @@ export function defaultActuate(a: TimerAction, t: Pick<TimerRow, "id">): void {
     a.channel != null ? node.setChannel(a.channel, a.value, "voice", latch) : node.manualTrigger(a.value, "voice", undefined, latch);
   write.catch(() => {});
   log(EVENT_TYPES.info, [`Timer ${t.id} fired: ${node.name} ${a.channel ? a.channel + "=" : ""}${JSON.stringify(a.value)}`]);
+}
+
+/** A reminder for a person goes to the listen service (`POST /remind`, nlu/listen `engine.remind`): it says it at
+ *  once in a free room and asks for attention first in a room that is talking. A reminder is never lost: when that
+ *  service does not take it, the hub says it itself. */
+function defaultRemind(text: string, zone: string, person: string): void {
+  const axios = require("axios");
+  axios
+    .post(`${process.env.LISTEN_URL || "http://127.0.0.1:8144"}/remind`, { text, zone, person }, { timeout: 20000 })
+    .then((r: { data?: { ok?: boolean } }) => { if (!r.data?.ok) defaultAnnounce(text, zone); })
+    .catch(() => defaultAnnounce(text, zone));
 }
 
 function defaultAnnounce(text: string, zone?: string | null): void {
