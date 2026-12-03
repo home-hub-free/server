@@ -39,6 +39,8 @@ import { initCatalinaCliRoutes } from "./routes/catalina-cli-routes";
 import { initListenRoutes } from "./routes/listen-routes";
 import { initCameraRoutes } from "./routes/camera-routes";
 import { initPrinterRoutes } from "./routes/printer-routes";
+import { initHistoryRoutes } from "./routes/history-routes";
+import { pruneHistory } from "./db/history.repo";
 import { initTimers } from "./timers/scheduler";
 import { initBriefing } from "./briefing/driver";
 import { Bonjour } from "bonjour-service";
@@ -121,6 +123,10 @@ initTimerRoutes(app);
 // LOCAL_AGENDA: the household calendar (events + reminders, one table) — dashboard CRUD on /agenda,
 // the {ok, events, sources} read on /events for the morning brief.
 initAgendaRoutes(app);
+// What every device and sensor did (node_history, written by the ingestion seam), kept a year.
+initHistoryRoutes(app);
+pruneHistory();
+setInterval(() => pruneHistory(), 86_400_000).unref();
 // Always-on driver for user timers/reminders — fires due ones through the house speaker.
 initTimers();
 // Presence-anchored morning brief (docs/BRIEFING_ROUTINE.md) — default-on, self-gating on the

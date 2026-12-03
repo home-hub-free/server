@@ -1,5 +1,6 @@
 import mqtt, { MqttClient } from "mqtt";
 import { EVENT_TYPES, log } from "../logger";
+import { recordChange } from "../db/history.repo";
 import {
   Channel,
   ChannelKind,
@@ -312,6 +313,8 @@ function emitChannels(
   const emitted: Channel[] = [];
   for (const ch of channels) {
     if (!shouldEmitChannel(nodeId, ch)) continue;
+    // The hub's own record of the change (`node_history`), kept whether or not the broker is on.
+    recordChange({ ts, node: nodeId, zone, channel: ch.key, value: ch.value, source, actor: meta.actor?.name });
     try {
       publishChannel({
         nodeId,

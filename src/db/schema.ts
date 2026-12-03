@@ -176,6 +176,24 @@ export function applySchema(db: DatabaseType.Database): void {
       SELECT i.id, i.list_id, l.name, i.text, i.created_at, 'before history' FROM list_items i JOIN lists l ON l.id = i.list_id
       WHERE NOT EXISTS (SELECT 1 FROM list_history h WHERE h.item_id = i.id);
 
+    -- What every device and sensor did (harness \`history\` tool: «¿cuánto estuvo prendido el cooler?», «¿quién apagó
+    -- la luz?»). One row per channel change as the ingestion seam passes it (clients/ingestion.ts: a number that moved
+    -- by the threshold, anything else on change), with what caused it (\`source\`) and, from the dashboard, who
+    -- (\`actor\`). \`value\` is JSON. Kept a year (history.repo.ts). Rows before 2026-12-02 were copied once from the
+    -- memory-service's chain_events.
+    CREATE TABLE IF NOT EXISTS node_history (
+      id       INTEGER PRIMARY KEY AUTOINCREMENT,
+      ts       TEXT NOT NULL,
+      node     TEXT NOT NULL,
+      zone     TEXT,
+      channel  TEXT NOT NULL,
+      value    TEXT NOT NULL,
+      source   TEXT NOT NULL,
+      actor    TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_node_history_node ON node_history(node, channel, ts);
+    CREATE INDEX IF NOT EXISTS idx_node_history_ts   ON node_history(ts);
+
     CREATE INDEX IF NOT EXISTS idx_nodes_zone    ON nodes(zone);
     CREATE INDEX IF NOT EXISTS idx_nodes_category ON nodes(category);
     CREATE INDEX IF NOT EXISTS idx_effect_arms_eff  ON effect_arms(effect_id);
