@@ -72,14 +72,41 @@ describe("POST /agenda", () => {
     expect(list.body.items.map((o: any) => o.title)).toContain("Vacaciones");
   });
 
-  it("a reminder takes `message` and recurrence", () => {
+  it("a reminder is stored as a calendar entry said at its start, in its own words (one calendar)", () => {
     const day = ymd(tomorrow());
-    const res = call("POST", "/agenda", { kind: "reminder", message: "sacar la basura", start: `${day}T20:00`, recurrence: "weekly" });
+    const res = call("POST", "/agenda", { kind: "reminder", message: "sacar la basura", start: `${day}T20:00`, recurrence: "weekly", for_person: "david" });
     expect(res.statusCode).toBe(200);
     const row = AgendaDB.get(res.body.item.id)!;
-    expect(row.kind).toBe("reminder");
+    expect(row.kind).toBe("event");
+    expect(row.title).toBe("sacar la basura");
+    expect(row.message).toBe("sacar la basura");
+    expect(row.for_person).toBe("david");
     expect(row.recurrence).toBe("weekly");
-    expect(row.notify_at).toBe(row.fire_at); // a reminder IS its announcement
+    expect(row.remind_min).toBe(0);
+    expect(row.notify_at).toBe(row.fire_at); // said at its start
+  });
+
+  it("an entry that changes devices fires at its start, changes them, says nothing, and repeats", () => {
+    const day = ymd(tomorrow());
+    const res = call("POST", "/agenda", { title: "Apagar el aire", start: `${day}T23:00`, recurrence: "daily", action: [{ id: "aire-sala", value: false }] });
+    expect(res.statusCode).toBe(200);
+    const row = AgendaDB.get(res.body.item.id)!;
+    expect(row.kind).toBe("event");
+    expect(row.notify_at).toBe(row.fire_at);
+    const spoken: string[] = [];
+    const done: string[] = [];
+    fireDue(new Date(Date.parse(row.fire_at!) + 1000), (t: string) => spoken.push(t), AgendaDB, {
+      actuate: (a) => done.push(`${a.id}=${a.value}`),
+    });
+    expect(done).toEqual(["aire-sala=false"]);
+    expect(spoken).toEqual([]);
+    const next = AgendaDB.get(row.id)!;
+    expect(next.status).toBe("pending");
+    expect(Date.parse(next.fire_at!) - Date.parse(row.fire_at!)).toBe(24 * 3600_000);
+    const later = new Date(Date.parse(next.fire_at!));
+    const listed = call("GET", "/agenda", {}, { from: day, to: ymd(later) }).body.items.find((i: any) => i.id === row.id);
+    expect(listed.action).toEqual([{ id: "aire-sala", value: false }]);
+    expect(call("POST", "/agenda", { title: "x", start: `${day}T09:00`, action: [{ value: 1 }] }).statusCode).toBe(400);
   });
 
   it("400s on a bad kind, a missing start/title, an invalid recurrence or an end before start", () => {

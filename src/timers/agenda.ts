@@ -6,7 +6,7 @@
  *     `{id,title,start,end,all_day,calendar,day}` with LOCAL-naive ISO starts like "2026-07-03T09:00").
  * Pure over the rows + a clock so it's unit-testable without the DB.
  */
-import type { TimerRow } from "../db/timers.repo";
+import { actionsOf, type TimerAction, type TimerRow } from "../db/timers.repo";
 import { describeRecurrence, occurrencesBetween, parseRecurrence } from "./recurrence";
 
 export interface Occurrence {
@@ -26,6 +26,8 @@ export interface Occurrence {
   recurrence_label: string;
   remind_min: number | null;
   message: string | null;
+  /** Device writes the entry makes at its start (one calendar: «apaga el aire a las 11»); absent when none. */
+  action?: TimerAction[];
   notes: string | null;
   status: TimerRow["status"];
   /** Relative local-day label ("hoy"/"mañana"/"pasado mañana"/weekday ≤ 6 days out), display only. */
@@ -101,6 +103,7 @@ export function expandAgenda(rows: TimerRow[], from: Date, to: Date, now = new D
     const rule = parseRecurrence(row.recurrence) ?? null;
     const durationMs = row.end_at ? Math.max(0, Date.parse(row.end_at) - anchorMs) : 0;
     const allDay = row.all_day === 1;
+    const action = actionsOf(row);
     for (const start of occurrencesBetween(anchor, rule, from, to)) {
       const end = row.end_at ? new Date(start.getTime() + durationMs) : null;
       out.push({
@@ -117,6 +120,7 @@ export function expandAgenda(rows: TimerRow[], from: Date, to: Date, now = new D
         recurrence_label: describeRecurrence(rule),
         remind_min: row.kind === "event" ? row.remind_min : 0,
         message: row.message,
+        ...(action.length ? { action } : {}),
         notes: row.notes,
         status: row.status,
         day: relativeDay(start, now),

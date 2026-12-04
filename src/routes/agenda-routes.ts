@@ -1,5 +1,5 @@
 import { Express, Request, Response } from "express";
-import { TimersRepo, TimerRow, UpdateTimerInput } from "../db/timers.repo";
+import { TimersRepo, TimerRow, TimerAction, UpdateTimerInput } from "../db/timers.repo";
 import { usersRepo } from "../db/users.repo";
 import { requireAuth } from "../auth/middleware";
 import { expandAgenda, fmtLocalDate, parseLocalDate, parseWhen, rowMatchesOwner, Occurrence } from "../timers/agenda";
@@ -26,7 +26,17 @@ export const AgendaDB = new TimersRepo();
 
 type Body = Record<string, any>;
 
+/** Rows the agenda writes and edits. Everything new is an `event` (one calendar, David 2026-12-04); the `reminder` rows
+ *  stored before it stay, are read, edited and fired as they were. */
 const WRITABLE_KINDS = new Set(["event", "reminder"]);
+
+/** Device writes an entry makes at its start: [{id, value, channel?}]; null when the body names none, false when bad. */
+function actionsFrom(body: Body): TimerAction[] | null | false {
+  if (body.action == null) return null;
+  if (!Array.isArray(body.action)) return false;
+  const ok = body.action.filter((a: unknown): a is TimerAction => !!a && typeof (a as TimerAction).id === "string" && "value" in (a as object));
+  return ok.length === body.action.length ? ok : false;
+}
 
 /** Normalise the create/patch body into repo input. Returns an error string when invalid. */
 function readFields(body: Body, kind: TimerRow["kind"], partial: boolean): { input: UpdateTimerInput & { kind?: never }; error?: string } {
@@ -179,12 +189,20 @@ export function initAgendaRoutes(app: Express) {
     const body: Body = req.body ?? {};
     const kind = String(body.kind ?? "event");
     if (!WRITABLE_KINDS.has(kind)) return res.status(400).send({ ok: false, error: "kind must be event or reminder" });
+    const action = actionsFrom(body);
+    if (action === false) return res.status(400).send({ ok: false, error: "each action needs {id, value, channel?}" });
+    // An entry that changes devices needs no title of its own: what it does is its title.
+    if (action && !body.title && !body.message) body.title = action.map((a) => `${a.id} → ${JSON.stringify(a.value)}`).join(", ");
     const { input, error } = readFields(body, kind as TimerRow["kind"], false);
     if (error) return res.status(400).send({ ok: false, error });
+    // A reminder is an entry said at its start (remind_min 0), in its own words, to its person.
+    const reminder = kind === "reminder";
+    const defaultRemind = reminder || action ? 0 : 15;
     const row = AgendaDB.create({
-      kind: kind as TimerRow["kind"],
-      title: input.title ?? null,
-      message: input.message ?? null,
+      kind: "event",
+      title: input.title ?? input.message ?? null,
+      message: reminder ? input.message ?? input.title ?? null : input.message ?? null,
+      action: action || null,
       notes: input.notes ?? null,
       zone: input.zone ?? null,
       forPerson: input.forPerson ?? null,
@@ -192,7 +210,7 @@ export function initAgendaRoutes(app: Express) {
       endAt: input.endAt ?? null,
       allDay: input.allDay ?? false,
       recurrence: input.recurrence ?? null,
-      remindMin: kind === "event" ? (input.remindMin === undefined ? 15 : input.remindMin) : 0,
+      remindMin: input.remindMin === undefined ? defaultRemind : input.remindMin,
       createdBy: (req as any).user?.id ?? "service",
     });
     log(EVENT_TYPES.info, [`[agenda] created ${row.kind} ${row.id} "${row.title ?? row.message}" by ${row.created_by}`]);

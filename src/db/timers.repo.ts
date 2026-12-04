@@ -188,8 +188,7 @@ export function computeNotifyAt(
   if (kind !== "event") return new Date(fire).toISOString();
   if (remindMin == null) return null;
   if (allDay) {
-    const eight = localMidnight(fire);
-    eight.setHours(8, 0, 0, 0);
+    const eight = whenSeenFrom(localMidnight(fire));
     if (remindMin >= 1440) eight.setDate(eight.getDate() - 1);
     return eight.toISOString();
   }

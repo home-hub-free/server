@@ -75,9 +75,10 @@ export type DeliveryPlan =
  *  HOLDS within a bounded window (don't blurt to an empty house), then quiet-surfaces. Pure. */
 export function planDelivery(t: TimerRow, rooms: Record<string, RoomDigest>, now: Date): DeliveryPlan {
   if (!t.for_person) return { action: "announce", zone: t.zone };
-  // A reminder with no hour («cuando te vea», David 2026-12-03): said the first time its person is seen in the house's
-  // waking hours, however many days that takes. It is never dropped to the quiet surface.
-  if (t.kind === "reminder" && t.all_day === 1) {
+  // An entry for a person with no hour («cuando te vea», David 2026-12-03): said the first time its person is seen in the
+  // house's waking hours, however many days that takes. It is never dropped to the quiet surface. One calendar (David,
+  // 2026-12-04): the same for an all-day calendar entry for a person as for the reminders stored before it.
+  if ((t.kind === "reminder" || t.kind === "event") && t.all_day === 1) {
     const awake = now.getHours() >= WHEN_SEEN_FROM && now.getHours() < WHEN_SEEN_UNTIL;
     const seen = awake ? personSeen(rooms, t.for_person) : undefined;
     return seen ? { action: "announce", ...seen } : { action: "hold", reason: awake ? `${t.for_person} not seen yet` : "outside waking hours" };
@@ -119,8 +120,10 @@ export function fireDue(
         log(EVENT_TYPES.error, [`Timer ${t.id}: action on ${a.id} failed: ${(e as Error)?.message ?? e}`]);
       }
     }
-    // LOCAL_AGENDA: an event with no explicit message speaks its deterministic reminder line.
-    const line = t.message ?? (t.kind === "event" ? eventAnnouncement(t, now) : null);
+    // LOCAL_AGENDA: an event with no explicit message speaks its deterministic reminder line; an entry that changes
+    // devices and has no words of its own changes them in silence («apaga el aire a las 11»).
+    const silent = actionsOf(t).length > 0;
+    const line = t.message ?? (t.kind === "event" && !silent ? eventAnnouncement(t, now) : null);
     if (line) {
       try {
         // A line for a person, in the room where they are, goes with the house's manners (attention first when

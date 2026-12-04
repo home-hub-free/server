@@ -143,6 +143,20 @@ describe("a reminder «cuando te vea» (no hour, David 2026-12-03)", () => {
   });
 });
 
+describe("one calendar: an all-day entry for a person (David 2026-12-04)", () => {
+  const david = { id: "david", name: "David", confidence: 0.9 } as any;
+  const L = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min);
+
+  it("waits until the person is seen, as the reminders stored before it do, and both kinds still fire", () => {
+    const entry = rowOf({ kind: "event", for_person: "david", all_day: 1, remind_min: 0, fire_at: L(2026, 12, 6).toISOString() });
+    expect(planDelivery(entry, {}, L(2026, 12, 9, 12)).action).toBe("hold");
+    expect(planDelivery(entry, { sala: room("sala", [david]) }, L(2026, 12, 9, 12))).toEqual({ action: "announce", zone: "sala", person: "david" });
+    const old = rowOf({ kind: "reminder", for_person: "david", all_day: 1, fire_at: L(2026, 12, 6).toISOString() });
+    expect(planDelivery(old, {}, L(2026, 12, 9, 12)).action).toBe("hold");
+    expect(computeNotifyAt("event", L(2026, 12, 6).toISOString(), 0, true)).toBe(L(2026, 12, 6, 8).toISOString());
+  });
+});
+
 describe("a reminder for the household («recuérdanos»)", () => {
   const L = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min);
   it("is said to the first member seen, named to the reminder rules; a guest does not count", () => {
