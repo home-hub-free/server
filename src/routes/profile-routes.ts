@@ -6,7 +6,7 @@
  * by a person.
  *
  *   GET  /profiles          → { profiles: [card…], need }   (the owner: everyone's; a member: theirs)
- *   POST /profiles/forget   { kind: "seen" | "word", id }   one thing the house noted is thrown out
+ *   POST /profiles/forget   { kind: "seen" | "word" | "birthday", id }   one thing the house noted is thrown out
  */
 import { Express } from 'express';
 import axios from 'axios';
@@ -28,7 +28,7 @@ export function initProfileRoutes(app: Express) {
 
   app.post('/profiles/forget', requireMember, async (request, response) => {
     const user = request.user!; const { kind, id } = request.body || {};
-    if ((kind !== 'seen' && kind !== 'word') || !Number.isInteger(id)) return response.status(400).send({ error: 'kind (seen | word) and id required' });
+    if (!['seen', 'word', 'birthday'].includes(kind) || !Number.isInteger(id)) return response.status(400).send({ error: 'kind (seen | word | birthday) and id required' });
     try {
       // A member throws out only what is on their own card; the owner, on any.
       const r = await axios.post(`${LISTEN_URL}/api/profiles/forget`, { kind, id, ...(isOwner(user) ? {} : { who: user.id }) }, { headers: headers(), timeout: 5000 });

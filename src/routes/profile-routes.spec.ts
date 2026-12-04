@@ -61,6 +61,8 @@ test('a member throws out only what is on their own card', async () => {
   expect(mocked.post.mock.calls[0][1]).toEqual({ kind: 'word', id: 4, who: 'ana' });
   await call('POST', '/profiles/forget', { kind: 'seen', id: 7 }, 'david');
   expect(mocked.post.mock.calls[1][1]).toEqual({ kind: 'seen', id: 7 });
+  await call('POST', '/profiles/forget', { kind: 'birthday', id: 2 }, 'ana');   // the birthday Catalina keeps
+  expect(mocked.post.mock.calls[2][1]).toEqual({ kind: 'birthday', id: 2, who: 'ana' });
 });
 
 test('a forget with no kind or id is refused', async () => {
