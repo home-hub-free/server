@@ -41,6 +41,19 @@ const sharedRepo = new TimersRepo();
 
 /** The zone a target person is currently in, per the fused world-model — matched by id OR display name
  *  (the reader tags a reminder with whichever it knows). undefined when they aren't seen in any zone. */
+/** `for_person` for a reminder to the household («recuérdanos», David 2026-12-03): said to the first member seen. */
+export const HOUSEHOLD = "casa";
+
+/** Where the reminder's person is now, and who that is: for HOUSEHOLD, the first member seen (not a guest). */
+export function personSeen(rooms: Record<string, RoomDigest>, target: string): { zone: string; person: string } | undefined {
+  if (target.trim().toLowerCase() === HOUSEHOLD) {
+    for (const r of Object.values(rooms)) for (const p of r.people ?? []) if (p.id && !p.id.startsWith("guest:")) return { zone: r.zone, person: p.id };
+    return undefined;
+  }
+  const zone = personZone(rooms, target);
+  return zone ? { zone, person: target } : undefined;
+}
+
 export function personZone(rooms: Record<string, RoomDigest>, target: string): string | undefined {
   const t = target.trim().toLowerCase();
   if (!t) return undefined;
@@ -53,7 +66,7 @@ export function personZone(rooms: Record<string, RoomDigest>, target: string): s
 }
 
 export type DeliveryPlan =
-  | { action: "announce"; zone: string | null }
+  | { action: "announce"; zone: string | null; person?: string }
   | { action: "hold"; reason: string }
   | { action: "quiet-surface"; reason: string };
 
@@ -66,11 +79,11 @@ export function planDelivery(t: TimerRow, rooms: Record<string, RoomDigest>, now
   // waking hours, however many days that takes. It is never dropped to the quiet surface.
   if (t.kind === "reminder" && t.all_day === 1) {
     const awake = now.getHours() >= WHEN_SEEN_FROM && now.getHours() < WHEN_SEEN_UNTIL;
-    const seen = awake ? personZone(rooms, t.for_person) : undefined;
-    return seen ? { action: "announce", zone: seen } : { action: "hold", reason: awake ? `${t.for_person} not seen yet` : "outside waking hours" };
+    const seen = awake ? personSeen(rooms, t.for_person) : undefined;
+    return seen ? { action: "announce", ...seen } : { action: "hold", reason: awake ? `${t.for_person} not seen yet` : "outside waking hours" };
   }
-  const zone = personZone(rooms, t.for_person);
-  if (zone) return { action: "announce", zone };
+  const seen = personSeen(rooms, t.for_person);
+  if (seen) return { action: "announce", ...seen };
   const fireAtMs = t.fire_at ? Date.parse(t.fire_at) : now.getTime();
   const waited = now.getTime() - (Number.isNaN(fireAtMs) ? now.getTime() : fireAtMs);
   return waited < HOLD_WINDOW_MS
@@ -112,7 +125,7 @@ export function fireDue(
       try {
         // A line for a person, in the room where they are, goes with the house's manners (attention first when
         // the room is talking); a timer and a line for the whole house just speak.
-        if (plan.action === "announce" && t.for_person && plan.zone && opts.remind) opts.remind(line, plan.zone, t.for_person);
+        if (plan.action === "announce" && t.for_person && plan.zone && opts.remind) opts.remind(line, plan.zone, plan.person ?? t.for_person);
         else if (plan.action === "announce") announce(line, plan.zone);
         else quietSurface({ ...t, message: line }); // undeliverable personal line → quiet surface, never broadcast
       } catch {

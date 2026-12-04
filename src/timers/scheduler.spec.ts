@@ -56,7 +56,7 @@ describe("person-targeted reminders (late-bound delivery zone, PLAN §3.5)", () 
   it("late-binds to wherever the person is NOW, not the zone it was created with", () => {
     // Reminder carries no zone; Ana is currently in the oficina → deliver there.
     const plan = planDelivery(rowOf({ for_person: "Ana", zone: null }), { oficina }, new Date());
-    expect(plan).toEqual({ action: "announce", zone: "oficina" });
+    expect(plan).toEqual({ action: "announce", zone: "oficina", person: "Ana" });
   });
 
   it("HOLDS (never broadcasts) while the target is away, within the bounded window", () => {
@@ -111,7 +111,7 @@ describe("a reminder «cuando te vea» (no hour, David 2026-12-03)", () => {
   });
 
   it("is said where the person is first seen in waking hours", () => {
-    expect(planDelivery(whenSeen(), seen("cocina"), L(2026, 12, 6, 11))).toEqual({ action: "announce", zone: "cocina" });
+    expect(planDelivery(whenSeen(), seen("cocina"), L(2026, 12, 6, 11))).toEqual({ action: "announce", zone: "cocina", person: "david" });
   });
 
   it("is held while the person is not seen, past any window, never quiet-surfaced", () => {
@@ -140,6 +140,18 @@ describe("a reminder «cuando te vea» (no hour, David 2026-12-03)", () => {
     expect(next.status).toBe("pending");
     expect(next.fire_at).toBe(L(2027, 3, 7).toISOString());
     expect(next.notify_at).toBe(L(2027, 3, 7, 8).toISOString());
+  });
+});
+
+describe("a reminder for the household («recuérdanos»)", () => {
+  const L = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min);
+  it("is said to the first member seen, named to the reminder rules; a guest does not count", () => {
+    const r = rowOf({ for_person: "casa", all_day: 1, fire_at: L(2026, 12, 6).toISOString() });
+    const guest = { sala: room("sala", [{ id: "guest:7", name: "Lupita", confidence: 0.9 } as any]) };
+    expect(planDelivery(r, guest, L(2026, 12, 6, 10)).action).toBe("hold");
+    const ana = { ...guest, cocina: room("cocina", [{ id: "ana", name: "Ana", confidence: 0.9 } as any]) };
+    expect(planDelivery(r, ana, L(2026, 12, 6, 10))).toEqual({ action: "announce", zone: "cocina", person: "ana" });
+    expect(planDelivery(rowOf({ for_person: "casa", fire_at: new Date().toISOString() }), ana, new Date())).toEqual({ action: "announce", zone: "cocina", person: "ana" });
   });
 });
 
