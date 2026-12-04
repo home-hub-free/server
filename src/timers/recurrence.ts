@@ -3,9 +3,11 @@
  *
  * The rule is a compact string stored in `timers.recurrence`:
  *   'daily' | 'weekdays' | 'weekly' | 'weekly:1,3,5' (0 = Sunday) | 'monthly' | 'yearly'
+ * and an interval after a slash: 'daily/2' (every other day), 'weekly/2' or 'weekly/2:1,3' (every other week, on
+ * Monday and Wednesday), 'monthly/3' (every three months), 'yearly/2'. 'weekdays' takes none.
  * Deliberately NOT RRULE: the household asks for "every day", "weekdays", "every Tuesday and
- * Thursday", "every month on the 5th", "every year" — nothing an RRULE parser would add is
- * reachable from the dashboard form or from speech today.
+ * Thursday", "every month on the 5th", "every three months", "every year" — nothing an RRULE parser
+ * would add is reachable from the dashboard form or from speech today.
  *
  * All arithmetic is in LOCAL time (the box runs America/Mexico_City, no DST) so "every day at
  * 7:00" stays at 7:00 across the year. Monthly clamps to the last day of a short month (anchor on
@@ -17,6 +19,8 @@ export interface Recurrence {
   freq: RecurrenceFreq;
   /** weekly only: weekdays (0 = Sunday … 6 = Saturday); absent = the anchor's weekday. */
   days?: number[];
+  /** every Nth period (2 = every other one); absent = every one. */
+  every?: number;
 }
 
 const FREQS: RecurrenceFreq[] = ["daily", "weekdays", "weekly", "monthly", "yearly"];
@@ -26,21 +30,30 @@ export function parseRecurrence(s: string | null | undefined): Recurrence | null
   if (s == null) return null;
   const t = String(s).trim().toLowerCase();
   if (!t || t === "none") return null;
-  const [freq, rest] = t.split(":");
-  if (!FREQS.includes(freq as RecurrenceFreq)) return undefined;
+  const [head, rest, more] = t.split(":");
+  if (more !== undefined) return undefined;
+  const [freq, n, extra] = head.split("/");
+  if (!FREQS.includes(freq as RecurrenceFreq) || extra !== undefined) return undefined;
+  let every: number | undefined;
+  if (n !== undefined) {
+    const k = Number(n);
+    if (!/^\d+$/.test(n) || !Number.isInteger(k) || k < 1 || k > 99 || freq === "weekdays") return undefined;
+    if (k > 1) every = k;
+  }
+  const out: Recurrence = { freq: freq as RecurrenceFreq, ...(every ? { every } : {}) };
   if (freq === "weekly" && rest) {
     const days = rest.split(",").map((d) => Number(d.trim())).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6);
     if (!days.length) return undefined;
-    return { freq: "weekly", days: Array.from(new Set(days)).sort() };
+    return { ...out, days: Array.from(new Set(days)).sort() };
   }
   if (rest) return undefined;
-  return { freq: freq as RecurrenceFreq };
+  return out;
 }
 
 export function formatRecurrence(r: Recurrence | null): string | null {
   if (!r) return null;
-  if (r.freq === "weekly" && r.days?.length) return `weekly:${r.days.join(",")}`;
-  return r.freq;
+  const head = r.every && r.every > 1 ? `${r.freq}/${r.every}` : r.freq;
+  return r.freq === "weekly" && r.days?.length ? `${head}:${r.days.join(",")}` : head;
 }
 
 function addDays(d: Date, n: number): Date {
@@ -60,30 +73,38 @@ function placeOn(anchor: Date, y: number, m: number, day: number): Date {
   return x;
 }
 
+/** Weeks between the week (Sunday first) of `a` and that of `b`. */
+function weeksApart(a: Date, b: Date): number {
+  const sunday = (d: Date) => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - x.getDay()); return x.getTime(); };
+  return Math.round((sunday(b) - sunday(a)) / (7 * 86_400_000));
+}
+
 /** The occurrence right after `d` (strictly later), given the anchor (for day-of-month / weekday). */
 function step(anchor: Date, d: Date, r: Recurrence): Date {
+  const n = r.every && r.every > 1 ? r.every : 1;
   switch (r.freq) {
     case "daily":
-      return addDays(d, 1);
+      return addDays(d, n);
     case "weekdays": {
       let x = addDays(d, 1);
       while (x.getDay() === 0 || x.getDay() === 6) x = addDays(x, 1);
       return x;
     }
     case "weekly": {
-      if (!r.days?.length) return addDays(d, 7);
+      if (!r.days?.length) return addDays(d, 7 * n);
+      // The next listed weekday in a week the rule is on (every nth week, counted from the anchor's week).
       let x = addDays(d, 1);
-      while (!r.days.includes(x.getDay())) x = addDays(x, 1);
+      while (!r.days.includes(x.getDay()) || weeksApart(anchor, x) % n !== 0) x = addDays(x, 1);
       return x;
     }
     case "monthly": {
-      // Month after d's month, on the anchor's day-of-month (clamped).
+      // n months after d's month, on the anchor's day-of-month (clamped).
       const y = d.getFullYear();
-      const m = d.getMonth() + 1;
+      const m = d.getMonth() + n;
       return placeOn(anchor, y + Math.floor(m / 12), m % 12, anchor.getDate());
     }
     case "yearly":
-      return placeOn(anchor, d.getFullYear() + 1, anchor.getMonth(), anchor.getDate());
+      return placeOn(anchor, d.getFullYear() + n, anchor.getMonth(), anchor.getDate());
   }
 }
 
@@ -102,7 +123,7 @@ export function nextOccurrence(anchor: Date, r: Recurrence, after: Date): Date |
   let x = firstOccurrence(anchor, r);
   // Fast-forward the fixed-period rules so a years-old anchor doesn't cost thousands of steps.
   if (x.getTime() <= after.getTime() && (r.freq === "daily" || (r.freq === "weekly" && !r.days?.length))) {
-    const period = r.freq === "daily" ? 1 : 7;
+    const period = (r.freq === "daily" ? 1 : 7) * (r.every && r.every > 1 ? r.every : 1);
     const gapDays = Math.floor((after.getTime() - x.getTime()) / 86_400_000);
     x = addDays(x, Math.max(0, Math.floor(gapDays / period) * period));
     // Re-seat the clock time (a DST-free TZ keeps it; harmless otherwise).
@@ -138,11 +159,14 @@ export function occurrencesBetween(anchor: Date, r: Recurrence | null, from: Dat
 export function describeRecurrence(r: Recurrence | null): string {
   if (!r) return "";
   const DAY = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+  const n = r.every && r.every > 1 ? r.every : 0;
   switch (r.freq) {
-    case "daily": return "cada día";
+    case "daily": return n ? `cada ${n} días` : "cada día";
     case "weekdays": return "entre semana";
-    case "weekly": return r.days?.length ? `cada ${r.days.map((d) => DAY[d]).join(", ")}` : "cada semana";
-    case "monthly": return "cada mes";
-    case "yearly": return "cada año";
+    case "weekly":
+      if (!n) return r.days?.length ? `cada ${r.days.map((d) => DAY[d]).join(", ")}` : "cada semana";
+      return r.days?.length ? `cada ${n} semanas: ${r.days.map((d) => DAY[d]).join(", ")}` : `cada ${n} semanas`;
+    case "monthly": return n ? `cada ${n} meses` : "cada mes";
+    case "yearly": return n ? `cada ${n} años` : "cada año";
   }
 }

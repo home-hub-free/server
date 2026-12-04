@@ -25,6 +25,7 @@ function view(row: TimerRow, now: Date) {
     status: row.status,
     for_person: row.for_person,
     recurrence: row.recurrence,
+    all_day: row.all_day === 1,   // a reminder with no hour: said when its person is seen
     action: actionsOf(row),
   };
   if (row.kind === "stopwatch") {
@@ -38,7 +39,7 @@ function view(row: TimerRow, now: Date) {
 
 export function initTimerRoutes(app: Express) {
   // Create a timer or reminder. Body: { message, minutes? | seconds? | at?, label?, zone?, kind?, for_person?,
-  // recurrence? } — `recurrence` (LOCAL_AGENDA: 'daily'|'weekdays'|'weekly[:d,d]'|'monthly'|'yearly') makes a
+  // recurrence? } — `recurrence` (LOCAL_AGENDA: 'daily'|'weekdays'|'weekly[:d,d]'|'monthly'|'yearly', an interval after a slash: 'weekly/13') makes a
   // reminder re-arm after it fires; a reminder is also an agenda entry (GET /agenda).
   app.post("/timers", (req, res) => {
     const { message, minutes, seconds, at, label, zone, kind, for_person, forPerson, recurrence, action } = req.body ?? {};

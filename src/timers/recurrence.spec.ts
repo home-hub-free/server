@@ -1,5 +1,5 @@
 // Recurrence rules (LOCAL_AGENDA) — pure local-time date math.
-import { describeRecurrence, firstOccurrence, nextOccurrence, occurrencesBetween, parseRecurrence } from "./recurrence";
+import { describeRecurrence, firstOccurrence, formatRecurrence, nextOccurrence, occurrencesBetween, parseRecurrence } from "./recurrence";
 
 const L = (y: number, m: number, d: number, h = 9, min = 0) => new Date(y, m - 1, d, h, min);
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
@@ -67,10 +67,45 @@ describe("occurrencesBetween", () => {
   });
 });
 
+describe("an interval (every nth period)", () => {
+  it("parses and rejects", () => {
+    expect(parseRecurrence("monthly/3")).toEqual({ freq: "monthly", every: 3 });
+    expect(parseRecurrence("weekly/2:3,1")).toEqual({ freq: "weekly", every: 2, days: [1, 3] });
+    expect(parseRecurrence("daily/1")).toEqual({ freq: "daily" });
+    expect(parseRecurrence("weekdays/2")).toBeUndefined();
+    expect(parseRecurrence("monthly/0")).toBeUndefined();
+    expect(parseRecurrence("monthly/x")).toBeUndefined();
+    expect(parseRecurrence("monthly/3/2")).toBeUndefined();
+    expect(formatRecurrence(parseRecurrence("weekly/2:1,3")!)).toBe("weekly/2:1,3");
+  });
+
+  it("every three months keeps the anchor's day", () => {
+    const anchor = L(2026, 12, 3, 10);
+    expect(occurrencesBetween(anchor, parseRecurrence("monthly/3")!, L(2026, 12, 1), L(2027, 12, 31)).map(iso))
+      .toEqual(["2026-12-03 10:00", "2027-03-03 10:00", "2027-06-03 10:00", "2027-09-03 10:00", "2027-12-03 10:00"]);
+    expect(iso(nextOccurrence(anchor, parseRecurrence("monthly/3")!, L(2027, 3, 3, 10))!)).toBe("2027-06-03 10:00");
+  });
+
+  it("every other day, week and year", () => {
+    expect(occurrencesBetween(L(2026, 12, 1, 8), parseRecurrence("daily/2")!, L(2026, 12, 1, 0), L(2026, 12, 7, 23)).map(iso))
+      .toEqual(["2026-12-01 8:00", "2026-12-03 8:00", "2026-12-05 8:00", "2026-12-07 8:00"]);
+    expect(iso(nextOccurrence(L(2026, 1, 5, 8), parseRecurrence("weekly/2")!, L(2026, 12, 3))!)).toBe("2026-12-07 8:00");
+    expect(iso(nextOccurrence(L(2026, 5, 1), parseRecurrence("yearly/2")!, L(2026, 5, 2))!)).toBe("2028-05-01 9:00");
+  });
+
+  it("every other week on two days skips the weeks between", () => {
+    // Anchor Monday 2026-11-30; Mon+Wed every other week.
+    expect(occurrencesBetween(L(2026, 11, 30, 18), parseRecurrence("weekly/2:1,3")!, L(2026, 11, 30), L(2026, 12, 31)).map(iso))
+      .toEqual(["2026-11-30 18:00", "2026-12-02 18:00", "2026-12-14 18:00", "2026-12-16 18:00", "2026-12-28 18:00", "2026-12-30 18:00"]);
+  });
+});
+
 describe("describeRecurrence", () => {
   it("speaks Spanish", () => {
     expect(describeRecurrence(parseRecurrence("daily")!)).toBe("cada día");
     expect(describeRecurrence(parseRecurrence("weekly:1,3")!)).toBe("cada lunes, miércoles");
+    expect(describeRecurrence(parseRecurrence("monthly/3")!)).toBe("cada 3 meses");
+    expect(describeRecurrence(parseRecurrence("weekly/2")!)).toBe("cada 2 semanas");
     expect(describeRecurrence(null)).toBe("");
   });
 });

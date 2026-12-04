@@ -163,6 +163,16 @@ function localMidnight(ms: number): Date {
  *  - all-day event    → 08:00 local on the day (remind_min < 1 day) or 08:00 the day before (≥ 1 day),
  *                       since "15 minutes before midnight" is never what anyone means.
  */
+/** The hours a reminder «cuando te vea» may be said in: from WHEN_SEEN_FROM (8) to WHEN_SEEN_UNTIL (21), the house's
+ *  waking hours. Nobody chose a time for it, so it is never said in the night. */
+export const WHEN_SEEN_FROM = Number(process.env.WHEN_SEEN_FROM ?? 8);
+export const WHEN_SEEN_UNTIL = Number(process.env.WHEN_SEEN_UNTIL ?? 21);
+function whenSeenFrom(day: Date): Date {
+  const d = new Date(day);
+  d.setHours(WHEN_SEEN_FROM, 0, 0, 0);
+  return d;
+}
+
 export function computeNotifyAt(
   kind: TimerKind,
   fireAt: string | null,
@@ -172,6 +182,9 @@ export function computeNotifyAt(
   if (!fireAt || kind === "stopwatch") return null;
   const fire = Date.parse(fireAt);
   if (Number.isNaN(fire)) return null;
+  // A reminder with no hour («cuando te vea», David 2026-12-03) is due from the start of its day's waking hours; the
+  // scheduler then holds it until its person is seen (scheduler.ts planDelivery).
+  if (kind === "reminder" && allDay) return whenSeenFrom(localMidnight(fire)).toISOString();
   if (kind !== "event") return new Date(fire).toISOString();
   if (remindMin == null) return null;
   if (allDay) {
@@ -189,7 +202,7 @@ export class TimersRepo {
     const id = newId();
     const status: TimerStatus = input.kind === "stopwatch" ? "running" : "pending";
     const fireAt = input.kind === "stopwatch" ? null : input.fireAt ?? null;
-    const allDay = input.kind === "event" && !!input.allDay;
+    const allDay = (input.kind === "event" || input.kind === "reminder") && !!input.allDay;   // a reminder with no hour is said when its person is seen
     const remindMin = input.kind === "event" ? input.remindMin ?? null : 0;
     insertStmt.run({
       id,

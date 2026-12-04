@@ -1,7 +1,7 @@
 // Scheduler firing logic + relative/absolute fire-time resolution, with the clock + sink injected
 // (no real interval, no audio). Runs against the in-memory test DB via the shared repo.
 import { fireDue, resolveFireAt, planDelivery, personZone } from "./scheduler";
-import { TimersRepo, TimerRow } from "../db/timers.repo";
+import { TimersRepo, TimerRow, computeNotifyAt } from "../db/timers.repo";
 import type { RoomDigest } from "../ambient/room-digest";
 
 const repo = new TimersRepo();
@@ -96,6 +96,50 @@ describe("person-targeted reminders (late-bound delivery zone, PLAN §3.5)", () 
     expect(spoken).toHaveLength(0);
     expect(quiet).toContain(t.id);
     expect(repo.get(t.id)!.status).toBe("fired");
+  });
+});
+
+describe("a reminder «cuando te vea» (no hour, David 2026-12-03)", () => {
+  const david = { id: "david", name: "David", confidence: 0.9 } as any;
+  const L = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min);
+  const seen = (z: string) => ({ [z]: room(z, [david]) });
+  const whenSeen = (o: Partial<TimerRow> = {}) => rowOf({ for_person: "david", all_day: 1, fire_at: L(2026, 12, 6).toISOString(), ...o });
+
+  it("is due from 08:00 of its day", () => {
+    expect(computeNotifyAt("reminder", L(2026, 12, 6).toISOString(), 0, true)).toBe(L(2026, 12, 6, 8).toISOString());
+    expect(computeNotifyAt("reminder", L(2026, 12, 6, 10).toISOString(), 0, false)).toBe(L(2026, 12, 6, 10).toISOString());
+  });
+
+  it("is said where the person is first seen in waking hours", () => {
+    expect(planDelivery(whenSeen(), seen("cocina"), L(2026, 12, 6, 11))).toEqual({ action: "announce", zone: "cocina" });
+  });
+
+  it("is held while the person is not seen, past any window, never quiet-surfaced", () => {
+    expect(planDelivery(whenSeen(), {}, L(2026, 12, 6, 20, 59)).action).toBe("hold");
+    expect(planDelivery(whenSeen(), {}, L(2026, 12, 9, 12)).action).toBe("hold");
+  });
+
+  it("is not said at night, even when the person is seen", () => {
+    expect(planDelivery(whenSeen(), seen("recamara"), L(2026, 12, 6, 22)).action).toBe("hold");
+    expect(planDelivery(whenSeen(), seen("recamara"), L(2026, 12, 7, 7, 30)).action).toBe("hold");
+    expect(planDelivery(whenSeen(), seen("recamara"), L(2026, 12, 7, 8)).action).toBe("announce");
+  });
+
+  it("fireDue keeps it pending until seen, then says it with the person's manners and re-arms the repeat", () => {
+    const r = repo.create({ kind: "reminder", message: "Cortarte el pelo", forPerson: "david", allDay: true, recurrence: "weekly/13",
+      fireAt: L(2026, 12, 6).toISOString() });
+    const said: string[] = [];
+    const remind = (text: string, zone: string) => said.push(`${zone}: ${text}`);
+    fireDue(L(2026, 12, 6, 9), (t: string) => { if (t.includes("pelo")) said.push("broadcast"); }, repo, { rooms: {}, remind });
+    fireDue(L(2026, 12, 7, 9), (t: string) => { if (t.includes("pelo")) said.push("broadcast"); }, repo, { rooms: {}, remind });
+    expect(said).toEqual([]);
+    expect(repo.get(r.id)!.status).toBe("pending");
+    fireDue(L(2026, 12, 7, 18), (t: string) => { if (t.includes("pelo")) said.push("broadcast"); }, repo, { rooms: seen("sala"), remind });
+    expect(said).toEqual(["sala: Cortarte el pelo"]);
+    const next = repo.get(r.id)!;
+    expect(next.status).toBe("pending");
+    expect(next.fire_at).toBe(L(2027, 3, 7).toISOString());
+    expect(next.notify_at).toBe(L(2027, 3, 7, 8).toISOString());
   });
 });
 

@@ -1,4 +1,4 @@
-import { TimersRepo, TimerRow, TimerAction, actionsOf } from "../db/timers.repo";
+import { TimersRepo, TimerRow, TimerAction, actionsOf, WHEN_SEEN_FROM, WHEN_SEEN_UNTIL } from "../db/timers.repo";
 import { liveRooms } from "../ambient/live-rooms";
 import type { RoomDigest } from "../ambient/room-digest";
 import { log, EVENT_TYPES } from "../logger";
@@ -62,6 +62,13 @@ export type DeliveryPlan =
  *  HOLDS within a bounded window (don't blurt to an empty house), then quiet-surfaces. Pure. */
 export function planDelivery(t: TimerRow, rooms: Record<string, RoomDigest>, now: Date): DeliveryPlan {
   if (!t.for_person) return { action: "announce", zone: t.zone };
+  // A reminder with no hour («cuando te vea», David 2026-12-03): said the first time its person is seen in the house's
+  // waking hours, however many days that takes. It is never dropped to the quiet surface.
+  if (t.kind === "reminder" && t.all_day === 1) {
+    const awake = now.getHours() >= WHEN_SEEN_FROM && now.getHours() < WHEN_SEEN_UNTIL;
+    const seen = awake ? personZone(rooms, t.for_person) : undefined;
+    return seen ? { action: "announce", zone: seen } : { action: "hold", reason: awake ? `${t.for_person} not seen yet` : "outside waking hours" };
+  }
   const zone = personZone(rooms, t.for_person);
   if (zone) return { action: "announce", zone };
   const fireAtMs = t.fire_at ? Date.parse(t.fire_at) : now.getTime();
