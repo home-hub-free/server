@@ -41,6 +41,7 @@ import { initProfileRoutes } from "./routes/profile-routes";
 import { initCameraRoutes } from "./routes/camera-routes";
 import { initPrinterRoutes } from "./routes/printer-routes";
 import { initHistoryRoutes } from "./routes/history-routes";
+import { initPatternsRoutes } from "./routes/patterns-routes";
 import { pruneHistory } from "./db/history.repo";
 import { initTimers } from "./timers/scheduler";
 import { initBriefing } from "./briefing/driver";
@@ -127,6 +128,8 @@ initTimerRoutes(app);
 initAgendaRoutes(app);
 // What every device and sensor did (node_history, written by the ingestion seam), kept a year.
 initHistoryRoutes(app);
+// What the night job finds in how the house is lived in (docs/plans/PATTERNS.md).
+initPatternsRoutes(app);
 pruneHistory();
 setInterval(() => pruneHistory(), 86_400_000).unref();
 // Always-on driver for user timers/reminders — fires due ones through the house speaker.
