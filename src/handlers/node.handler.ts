@@ -3,6 +3,7 @@ import { log, EVENT_TYPES } from "../logger";
 import { Node, NodeBlinds, NodeCategory, PRECISION_CATEGORIES, simDeviceAddress } from "../classes/node.class";
 import { isObjectBlobCategory, reconcileValueWrite, toBoolean } from "../clients/channels";
 import { NodesRepo } from "../db/nodes.repo";
+import { recordChange } from "../db/history.repo";
 import { computeCoolerUpdates } from "../automation/cooler-controller";
 
 export const NodesDB = new NodesRepo();
@@ -63,15 +64,61 @@ export function isStale(node: Node, now: Date): boolean {
 }
 
 /** A sensor declare's battery-board fields (docs/plans/ESP32C3_FIRMWARE.md):
- * `sleep` (seconds between wakes) and `battery` (%). A declare without them is an
- * always-on node, so a board moved from battery to USB stops being kept long. */
-export function applySleepDeclare(node: Node, body: { sleep?: unknown; battery?: unknown }): void {
+ * `sleep` (seconds between wakes), `battery` (%), `battery_mv` (the cell in mV) and
+ * `charger_fault` (the charger's STAT1 low). A declare without them is an always-on
+ * node, so a board moved from battery to USB stops being kept long.
+ *
+ * Each value goes to `node_history` (a change only), so a cell's charge can be
+ * followed over days. With sun or USB present BAT is the charger's voltage, not the
+ * cell's: the readings that tell the cell's charge are the ones taken at night. */
+export function applySleepDeclare(
+  node: Node,
+  body: { sleep?: unknown; battery?: unknown; battery_mv?: unknown; charger_fault?: unknown },
+): boolean {
   const sleep = Number(body.sleep);
   node.sleepS = Number.isFinite(sleep) && sleep > 0 ? Math.min(sleep, 24 * 3600) : 0;
+  const ts = new Date().toISOString();
+  const keep = (channel: string, value: unknown) =>
+    recordChange({ ts, node: node.id, zone: node.zone, channel, value, source: "device" });
+  let reported = false;
+
+  if (typeof body.charger_fault === "boolean") {
+    node.chargerFault = body.charger_fault;
+    keep("charger_fault", body.charger_fault);
+    reported = true;
+  }
+  const mv = Number(body.battery_mv);
+  if (body.battery_mv !== undefined && Number.isFinite(mv) && mv > 0) {
+    node.batteryMv = Math.round(mv);
+    keep("battery_mv", node.batteryMv);
+    reported = true;
+  }
   const battery = Number(body.battery);
   if (body.battery !== undefined && Number.isFinite(battery)) {
     node.battery = Math.max(0, Math.min(100, Math.round(battery)));
+    keep("battery", node.battery);
+    reported = true;
   }
+  if (reported) node.batteryAt = Date.now();
+  // A battery board sets its own wake interval from its cell (devices sensor-node
+  // power.h): kept beside the cell, so a year shows what each spot could afford.
+  if (reported && node.sleepS > 0) keep("sleep", node.sleepS);
+  return reported;
+}
+
+/** A battery board's cell as the dashboard shows it; empty for a board without one. */
+function batteryFields(node: Node) {
+  return {
+    ...(node.battery >= 0 ? { battery: node.battery } : {}),
+    ...(node.batteryMv > 0 ? { batteryMv: node.batteryMv } : {}),
+    ...(node.chargerFault !== null ? { chargerFault: node.chargerFault } : {}),
+    ...(node.batteryAt > 0 ? { batteryAt: node.batteryAt } : {}),
+  };
+}
+
+/** The live update a declare with a battery reading sends to the dashboard. */
+export function batteryUpdate(node: Node) {
+  return { id: node.id, ...batteryFields(node) };
 }
 
 const SENSOR_CATEGORIES = new Set<NodeCategory>(["motion", "presence", "temp/humidity"]);
@@ -127,7 +174,7 @@ export function buildClientSensorData(node: Node) {
     ...(node.category === "presence" ? { ledOnActive: node.ledOnActive } : {}),
     ...node.climateCalFields(),
     ...(node.sleepS > 0 ? { sleepS: node.sleepS } : {}),
-    ...(node.battery >= 0 ? { battery: node.battery } : {}),
+    ...batteryFields(node),
   };
 }
 

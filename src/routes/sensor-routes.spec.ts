@@ -18,6 +18,7 @@ jest.mock("../auth/middleware", () => ({
 }));
 
 import { initSensorRoutes } from "./sensor-routes";
+import { io } from "../handlers/websockets.handler";
 import { nodes, findNode, buildClientSensorData, isStale } from "../handlers/node.handler";
 
 type Handler = (req: any, res: any) => any;
@@ -205,5 +206,46 @@ describe("battery boards: declared sleep + battery", () => {
     declare({ id: "b2", name: "motion", sleep: -5, battery: "x" });
     expect(node.sleepS).toBe(0);
     expect(node.battery).toBe(100); // a junk battery keeps the last good one
+  });
+
+  it("keeps battery, battery_mv, charger_fault and the board's wake interval in history, a change only", () => {
+    const { historyBetween } = jest.requireActual("../db/history.repo");
+    const from = new Date(Date.now() - 1000).toISOString();
+    declare({ id: "b3-climate", name: "temp/humidity", sleep: 600, battery: 62, battery_mv: 3830, charger_fault: false });
+    declare({ id: "b3-climate", name: "temp/humidity", sleep: 600, battery: 62, battery_mv: 3825, charger_fault: true });
+    declare({ id: "b3-climate", name: "temp/humidity", sleep: 1200, battery: 62, battery_mv: 3825, charger_fault: true });
+    const node = findNode("b3-climate")!;
+    expect(buildClientSensorData(node)).toMatchObject({ battery: 62, chargerFault: true });
+
+    const to = new Date(Date.now() + 1000).toISOString();
+    const rows = historyBetween({ nodes: ["b3-climate"], from, to }).rows.map((r: any) => [r.channel, r.value, r.source]);
+    expect(rows).toEqual([
+      ["charger_fault", false, "device"], ["battery_mv", 3830, "device"], ["battery", 62, "device"], ["sleep", 600, "device"],
+      ["charger_fault", true, "device"], ["battery_mv", 3825, "device"],
+      ["sleep", 1200, "device"],
+    ]);
+  });
+  it("tells a battery board how often its readings are wanted; a board without a cell is not told", () => {
+    expect(declare({ id: "b5-climate", name: "temp/humidity", sleep: 600, battery: 70, battery_mv: 3870 }).body.wakeWant).toBe(1800);
+    expect(declare({ id: "u1-climate", name: "temp/humidity" }).body.wakeWant).toBeUndefined();
+  });
+  it("sends the cell's voltage and when it was read, live to the dashboard on every wake", () => {
+    declare({ id: "b4-climate", name: "temp/humidity", sleep: 600, battery: 80, battery_mv: 3980, charger_fault: false });
+    (io.emit as jest.Mock).mockClear();
+    const before = Date.now();
+    declare({ id: "b4-climate", name: "temp/humidity", sleep: 600, battery: 79, battery_mv: 3970, charger_fault: false });
+    const node = findNode("b4-climate")!;
+    expect(buildClientSensorData(node)).toMatchObject({ battery: 79, batteryMv: 3970, chargerFault: false });
+    expect(node.batteryAt).toBeGreaterThanOrEqual(before);
+    expect(io.emit).toHaveBeenCalledWith("sensor-update", {
+      id: "b4-climate", battery: 79, batteryMv: 3970, chargerFault: false, batteryAt: node.batteryAt,
+    });
+
+    // A board without a battery says nothing about one.
+    (io.emit as jest.Mock).mockClear();
+    declare({ id: "m5", name: "motion" });
+    declare({ id: "m5", name: "motion" });
+    expect(io.emit).not.toHaveBeenCalledWith("sensor-update", expect.anything());
+    expect("batteryAt" in buildClientSensorData(findNode("m5")!)).toBe(false);
   });
 });

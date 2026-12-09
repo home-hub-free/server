@@ -45,3 +45,16 @@ export function historyBetween(q: { nodes?: string[]; channel?: string; from: st
 export function pruneHistory(now = Date.now()): number {
   return pruneStmt.run(new Date(now - HISTORY_DAYS * 86_400_000).toISOString()).changes;
 }
+
+/** The nodes that kept `channel` since `from` (ISO): which boards have a battery to report on. */
+export function nodesWithChannel(channel: string, from: string): string[] {
+  return (db.prepare("SELECT DISTINCT node FROM node_history WHERE channel = ? AND ts >= ?").all(channel, from) as { node: string }[]).map((r) => r.node);
+}
+
+/** One node's values of one channel from `from` to `to` (ISO), oldest first, with the last one before `from` in
+ * front of them: a whole year of a battery's readings in one read, past the row cap of `historyBetween`. */
+export function channelSeries(node: string, channel: string, from: string, to: string): { ts: string; value: unknown }[] {
+  const before = db.prepare("SELECT ts, value FROM node_history WHERE node = ? AND channel = ? AND ts < ? ORDER BY ts DESC, id DESC LIMIT 1").get(node, channel, from) as { ts: string; value: string } | undefined;
+  const rows = db.prepare("SELECT ts, value FROM node_history WHERE node = ? AND channel = ? AND ts >= ? AND ts < ? ORDER BY ts ASC, id ASC").all(node, channel, from, to) as { ts: string; value: string }[];
+  return [...(before ? [before] : []), ...rows].map((r) => ({ ts: r.ts, value: JSON.parse(r.value) }));
+}

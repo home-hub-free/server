@@ -12,8 +12,10 @@ import {
   persistNode,
   applyDeclaredChannels,
   applySleepDeclare,
+  batteryUpdate,
 } from "../handlers/node.handler";
 import { requireAuth } from "../auth/middleware";
+import { liveWakeWant } from "../power/wake-want.live";
 
 // Active calibration polls, keyed by node id, so a re-trigger (or a 409 from a
 // still-running pass) never spawns a second poller for the same sensor.
@@ -91,7 +93,9 @@ export function initSensorRoutes(app: Express) {
         persistNode(node);
       }
       applyDeclaredChannels(node, channels);
-      applySleepDeclare(node, request.body);
+      // A battery board reports its cell on every wake: the dashboard's card and
+      // sheet show it live, not only after a reload.
+      if (applySleepDeclare(node, request.body)) io.emit("sensor-update", batteryUpdate(node));
       if (typeof unit === "string" && unit && !node.unit) node.unit = unit;
       assignNodeIp(id, request.ip);
     }
@@ -117,6 +121,9 @@ export function initSensorRoutes(app: Express) {
       // "Placed here" (dashboard): a new value (re)starts the sensor node's
       // on-site temperature calibration. Absent until first pressed.
       ...(node.category === "temp/humidity" && node.placedAt ? { placedAt: node.placedAt } : {}),
+      // A battery board: how often the hub wants its readings (power/wake-want.ts); the
+      // board wakes at that or at what its cell affords, whichever is longer.
+      ...(node.batteryMv > 0 ? { wakeWant: liveWakeWant(node).s } : {}),
     });
   });
 

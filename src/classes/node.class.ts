@@ -187,6 +187,14 @@ export class Node {
   /** Battery boards only: the cell's charge in % from its last declare; -1 = no
    * battery reported. */
   public battery: number = -1;
+  /** Battery boards only: the charger reported a fault at the last declare (sensor
+   * node: BQ25185 STAT1 low); null = the board doesn't report it. */
+  public chargerFault: boolean | null = null;
+  /** Battery boards only: the cell's voltage (mV) at the last declare, read at the
+   * start of the wake before the radio loads it; 0 = not reported. */
+  public batteryMv: number = 0;
+  /** Battery boards only: when the last battery reading arrived (epoch ms); 0 = never. */
+  public batteryAt: number = 0;
 
   private _timer: NodeJS.Timeout;
   private _graceTimer: NodeJS.Timeout;
@@ -681,6 +689,9 @@ export class Node {
       ...(this.fwVersion ? { fwVersion: this.fwVersion } : {}),
       ...(this.sleepS > 0 ? { sleepS: this.sleepS } : {}),
       ...(this.battery >= 0 ? { battery: this.battery } : {}),
+      ...(this.chargerFault !== null ? { chargerFault: this.chargerFault } : {}),
+      ...(this.batteryMv > 0 ? { batteryMv: this.batteryMv } : {}),
+      ...(this.batteryAt > 0 ? { batteryAt: this.batteryAt } : {}),
       channelAware: this.channelAware ?? false,
     };
   }
