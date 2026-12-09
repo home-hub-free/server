@@ -43,6 +43,8 @@ import { initPrinterRoutes } from "./routes/printer-routes";
 import { initHistoryRoutes } from "./routes/history-routes";
 import { initBatteryRoutes } from "./routes/battery-routes";
 import { initPatternsRoutes } from "./routes/patterns-routes";
+import { initHomeRoutes } from "./routes/home-routes";
+import { initHome } from "./home/driver";
 import { pruneHistory } from "./db/history.repo";
 import { initTimers } from "./timers/scheduler";
 import { initBriefing } from "./briefing/driver";
@@ -132,6 +134,10 @@ initHistoryRoutes(app);
 initBatteryRoutes(app);
 // What the night job finds in how the house is lived in (docs/plans/PATTERNS.md).
 initPatternsRoutes(app);
+// Who is home: each member's phone on the Wi-Fi, confirmed by cameras and voices (docs/plans/HOME_AWAY.md).
+// A sim hub has no phones to knock on.
+initHomeRoutes(app);
+if (!SIM) initHome();
 pruneHistory();
 setInterval(() => pruneHistory(), 86_400_000).unref();
 // Always-on driver for user timers/reminders — fires due ones through the house speaker.

@@ -18,6 +18,7 @@ import { requireAuth } from "../auth/middleware";
 import { presenceByZone, liveRooms } from "../ambient/live-rooms";
 import { dayPart } from "../ambient/daypart";
 import { speakGain } from "../ambient/speak-gain";
+import { homeNow } from "../home/driver";
 
 interface DeviceSnap {
   id: string;
@@ -157,6 +158,8 @@ export function initStateRoutes(app: Express): void {
       // FUSED per-zone world-model (PERCEPTION_TO_AGENT_PLAN §3.1): camera roster (who/how-many) + ambient
       // (activity/noise) + PIR (fallback occupancy), reconciled into one "who's around" digest. Only zones with a fresh source appear. See ambient/room-digest.ts.
       rooms: liveRooms(now.getTime()),
+      // Who is home and whether the house is empty (home/driver.ts); absent while the hub is not watching (a sim hub).
+      ...(homeNow(now.getTime()) ? { home: homeNow(now.getTime()) } : {}),
     });
   });
 

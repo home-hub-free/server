@@ -1,5 +1,6 @@
 import { TimersRepo, TimerRow, TimerAction, actionsOf, WHEN_SEEN_FROM, WHEN_SEEN_UNTIL } from "../db/timers.repo";
 import { liveRooms } from "../ambient/live-rooms";
+import { awayNow } from "../home/driver";
 import type { RoomDigest } from "../ambient/room-digest";
 import { log, EVENT_TYPES } from "../logger";
 import { nextOccurrence, parseRecurrence } from "./recurrence";
@@ -73,7 +74,7 @@ export type DeliveryPlan =
 /** Decide how a due timer/reminder is delivered. A general timer announces to its stored zone (or
  *  house-wide). A PERSON-TARGETED reminder late-binds to wherever the person is now; if unreachable it
  *  HOLDS within a bounded window (don't blurt to an empty house), then quiet-surfaces. Pure. */
-export function planDelivery(t: TimerRow, rooms: Record<string, RoomDigest>, now: Date): DeliveryPlan {
+export function planDelivery(t: TimerRow, rooms: Record<string, RoomDigest>, now: Date, away: (person: string) => boolean = () => false): DeliveryPlan {
   if (!t.for_person) return { action: "announce", zone: t.zone };
   // An entry for a person with no hour («cuando te vea», David 2026-12-03): said the first time its person is seen in the
   // house's waking hours, however many days that takes. It is never dropped to the quiet surface. One calendar (David,
@@ -85,6 +86,8 @@ export function planDelivery(t: TimerRow, rooms: Record<string, RoomDigest>, now
   }
   const seen = personSeen(rooms, t.for_person);
   if (seen) return { action: "announce", ...seen };
+  // Known to be out of the house (home/driver.ts): the line waits for them to walk in, however long that takes.
+  if (away(t.for_person)) return { action: "hold", reason: `${t.for_person} is out` };
   const fireAtMs = t.fire_at ? Date.parse(t.fire_at) : now.getTime();
   const waited = now.getTime() - (Number.isNaN(fireAtMs) ? now.getTime() : fireAtMs);
   return waited < HOLD_WINDOW_MS
@@ -99,7 +102,7 @@ export function fireDue(
   now: Date,
   announce: Announce,
   repo: TimersRepo = sharedRepo,
-  opts: { rooms?: Record<string, RoomDigest>; quietSurface?: QuietSurface; actuate?: Actuate; remind?: Remind } = {},
+  opts: { rooms?: Record<string, RoomDigest>; quietSurface?: QuietSurface; actuate?: Actuate; remind?: Remind; away?: (person: string) => boolean } = {},
 ): TimerRow[] {
   const quietSurface = opts.quietSurface ?? defaultQuietSurface;
   const actuate = opts.actuate ?? defaultActuate;
@@ -109,7 +112,7 @@ export function fireDue(
   const fired: TimerRow[] = [];
   for (const t of repo.due(now.toISOString())) {
     const plan: DeliveryPlan = t.for_person
-      ? planDelivery(t, getRooms(), now)
+      ? planDelivery(t, getRooms(), now, opts.away ?? awayNow)
       : { action: "announce", zone: t.zone };
     if (plan.action === "hold") continue; // leave pending; the next tick re-checks reachability
     // A deferred command («apaga la luz en diez minutos») performs its device writes now, each one isolated.
