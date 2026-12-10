@@ -1,3 +1,4 @@
+import type { Node } from "../classes/node.class";
 import { Express, Request, Response } from "express";
 import axios from "axios";
 import { io } from "../handlers/websockets.handler";
@@ -64,56 +65,58 @@ function listSensors(request: Request, response: Response) {
 }
 
 // A sensor connected / is pinging (every ~10s).
-function declareSensor(request: Request, response: Response) {
-  const { id, name, value, channels, unit, sleep } = request.body;
-  let node = findNode(id);
+/** A sensor the hub has not seen before: created, classified, stored and announced to the dashboard. */
+function registerSensor(request: Request): Node {
+  const { id, name, channels, unit } = request.body;
+  // The firmware never sends its IP in the body — capture it from the
+  // connection like /device-declare does. assignNodeIp normalizes the
+  // IPv6-mapped form (::ffff:192.168.x.x) and logs IP changes. The IP is
+  // what makes the dashboard's presence-sensor "Calibrate" button render,
+  // so normalize it before emitting the declare payload.
+  const node = createNode(id, name, request.ip);
+  // Declared on the sensor route → classified as a sensor whatever its
+  // category, so a custom probe lands in /get-sensors (not as a dead device).
+  node.isSensor = true;
+  applyDeclaredChannels(node, channels);
+  applySleepDeclare(node, request.body);
+  if (typeof unit === "string" && unit && !node.unit) node.unit = unit;
+  nodes.push(node);
+  assignNodeIp(id, request.ip);
+  persistNode(node);
+  io.emit("sensor-declare", buildClientSensorData(node));
+  return node;
+}
 
-  if (!node) {
-    // The firmware never sends its IP in the body — capture it from the
-    // connection like /device-declare does. assignNodeIp normalizes the
-    // IPv6-mapped form (::ffff:192.168.x.x) and logs IP changes. The IP is
-    // what makes the dashboard's presence-sensor "Calibrate" button render,
-    // so normalize it before emitting the declare payload.
-    node = createNode(id, name, request.ip);
-    // Declared on the sensor route → classified as a sensor whatever its
-    // category, so a custom probe lands in /get-sensors (not as a dead device).
+/** A known sensor pinging again: its heartbeat, its channels, its cell and its address brought up to date. */
+function refreshSensor(node: Node, request: Request): void {
+  const { id, channels, unit } = request.body;
+  node.lastPing = new Date();
+  if (!node.isSensor) {
     node.isSensor = true;
-    applyDeclaredChannels(node, channels);
-    applySleepDeclare(node, request.body);
-    if (typeof unit === "string" && unit && !node.unit) node.unit = unit;
-    nodes.push(node);
-    assignNodeIp(id, request.ip);
     persistNode(node);
-    io.emit("sensor-declare", buildClientSensorData(node));
-  } else {
-    node.lastPing = new Date();
-    if (!node.isSensor) {
-      node.isSensor = true;
-      persistNode(node);
-    }
-    applyDeclaredChannels(node, channels);
-    // A battery board reports its cell on every wake: the dashboard's card and
-    // sheet show it live, not only after a reload.
-    if (applySleepDeclare(node, request.body)) io.emit("sensor-update", batteryUpdate(node));
-    if (typeof unit === "string" && unit && !node.unit) node.unit = unit;
-    assignNodeIp(id, request.ip);
   }
-  // Heartbeat reconvergence: when the declare carries the device's current
-  // value (latched state), re-apply it so a missed `/sensor-update` edge heals
-  // within one heartbeat. No-op when already in sync. Inert for firmware that
-  // doesn't yet include `value` in its declare body.
-  if (value !== undefined) node.reconcile(value);
-  // A node about to go silent (battery node between wakes, sensor node in a
-  // calibration off cycle) says for how long: keep it 1.5x that before the
-  // offline sweep drops it. A declare without it means it is awake again.
-  const sleepS = Number(sleep);
-  node.sleepUntil = Number.isFinite(sleepS) && sleepS > 0 ? Date.now() + sleepS * 1500 : 0;
-  // Mirror /device-declare: return the hub-owned config the device ADOPTS at
-  // runtime — the zone, and for presence sensors the activity-LED flag
-  // (dashboard Settings is the truth; one firmware artifact serves the whole
-  // fleet). Old firmware ignored the previous `true` body, so the shape
-  // change is compatible.
-  response.send({
+  applyDeclaredChannels(node, channels);
+  // A battery board reports its cell on every wake: the dashboard's card and
+  // sheet show it live, not only after a reload.
+  if (applySleepDeclare(node, request.body)) io.emit("sensor-update", batteryUpdate(node));
+  if (typeof unit === "string" && unit && !node.unit) node.unit = unit;
+  assignNodeIp(id, request.ip);
+}
+
+/** Until when a node that said it is going silent is kept. A node about to go silent (battery node between
+ *  wakes, sensor node in a calibration off cycle) says for how long: keep it 1.5x that before the offline
+ *  sweep drops it. A declare without it means it is awake again. */
+function sleepUntil(sleep: unknown): number {
+  const sleepSeconds = Number(sleep);
+  return Number.isFinite(sleepSeconds) && sleepSeconds > 0 ? Date.now() + sleepSeconds * 1500 : 0;
+}
+
+/** What the hub answers a declare with. Mirror /device-declare: return the hub-owned config the device
+ *  ADOPTS at runtime — the zone, and for presence sensors the activity-LED flag (dashboard Settings is the
+ *  truth; one firmware artifact serves the whole fleet). Old firmware ignored the previous `true` body, so
+ *  the shape change is compatible. */
+function sensorDeclareReply(node: Node) {
+  return {
     ok: true,
     zone: node.zone || null,
     ...(node.category === "presence" ? { ledOnActive: node.ledOnActive !== false } : {}),
@@ -123,7 +126,21 @@ function declareSensor(request: Request, response: Response) {
     // A battery board: how often the hub wants its readings (power/wake-want.ts); the
     // board wakes at that or at what its cell affords, whichever is longer.
     ...(node.batteryMv > 0 ? { wakeWant: liveWakeWant(node).s } : {}),
-  });
+  };
+}
+
+function declareSensor(request: Request, response: Response) {
+  const { id, value, sleep } = request.body;
+  let node = findNode(id);
+  if (node) refreshSensor(node, request);
+  else node = registerSensor(request);
+  // Heartbeat reconvergence: when the declare carries the device's current
+  // value (latched state), re-apply it so a missed `/sensor-update` edge heals
+  // within one heartbeat. No-op when already in sync. Inert for firmware that
+  // doesn't yet include `value` in its declare body.
+  if (value !== undefined) node.reconcile(value);
+  node.sleepUntil = sleepUntil(sleep);
+  response.send(sensorDeclareReply(node));
 }
 
 // A sensor reported a new value.

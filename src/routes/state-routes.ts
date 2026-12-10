@@ -8,6 +8,7 @@
  * Keep the payload compact and structured — every byte ends up in the prompt.
  */
 import type { Express, Request, Response } from "express";
+import type { Node } from "../classes/node.class";
 import { deviceNodes, sensorNodes } from "../handlers/node.handler";
 import { EffectsDB } from "./effects-routes";
 import { forecast, astro, weatherLastUpdated } from "../handlers/forecast.handler";
@@ -104,9 +105,8 @@ function ambientWithGain(now: number): Record<string, AmbientDigest & { speakGai
   return out;
 }
 
-function readState(_req: Request, res: Response) {
-  const now = new Date();
-  const deviceSnaps: DeviceSnap[] = deviceNodes().map((device) => ({
+function deviceSnap(device: Node, now: Date): DeviceSnap {
+  return {
     id: device.id,
     name: device.name,
     category: device.category,
@@ -117,9 +117,11 @@ function readState(_req: Request, res: Response) {
     operationalRanges: device.operationalRanges || [],
     online: !!device.ip,
     lastPingMs: device.lastPing ? now.getTime() - new Date(device.lastPing).getTime() : -1,
-  }));
+  };
+}
 
-  const sensorSnaps: SensorSnap[] = sensorNodes().map((sensor) => ({
+function sensorSnap(sensor: Node): SensorSnap {
+  return {
     id: sensor.id,
     name: sensor.name,
     type: sensor.type,
@@ -127,22 +129,25 @@ function readState(_req: Request, res: Response) {
     value: sensor.value,
     zone: sensor.zone || undefined,
     unit: sensor.unit || undefined,
-  }));
+  };
+}
 
-  const zones = Array.from(
-    new Set(
-      [...deviceSnaps, ...sensorSnaps]
-        .map((snap) => snap.zone)
-        .filter((zone): zone is string => !!zone),
-    ),
-  ).sort();
+/** Every zone a device or a sensor is in, once each, in order. */
+function zonesOf(snaps: { zone?: string }[]): string[] {
+  return Array.from(new Set(snaps.map((snap) => snap.zone).filter((zone): zone is string => !!zone))).sort();
+}
+
+function readState(_req: Request, res: Response) {
+  const now = new Date();
+  const deviceSnaps = deviceNodes().map((device) => deviceSnap(device, now));
+  const sensorSnaps = sensorNodes().map(sensorSnap);
 
   res.json({
     ok: true,
     now: localISO(now),
     dayPart: dayPart(now),
     hour: now.getHours(),
-    zones,
+    zones: zonesOf([...deviceSnaps, ...sensorSnaps]),
     devices: deviceSnaps,
     sensors: sensorSnaps,
     // Dynamic shape WITH each rule's id + enabled flag, so the reader can name one to disable/delete
