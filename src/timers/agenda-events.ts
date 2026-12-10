@@ -6,9 +6,9 @@
  */
 export type AgendaChange = { reason: "create" | "update" | "cancel" | "fire"; id?: string };
 
-const listeners = new Set<(c: AgendaChange) => void>();
+const listeners = new Set<(change: AgendaChange) => void>();
 
-export function onAgendaChanged(fn: (c: AgendaChange) => void): () => void {
+export function onAgendaChanged(fn: (change: AgendaChange) => void): () => void {
   listeners.add(fn);
   return () => listeners.delete(fn);
 }

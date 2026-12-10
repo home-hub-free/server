@@ -11,7 +11,7 @@ const J0 = 0.0009;
 const OBLIQUITY = RAD * 23.4397;
 
 const toDays = (date: Date) => date.getTime() / DAY_MS - 0.5 + J1970 - J2000;
-const fromJulian = (j: number) => new Date((j + 0.5 - J1970) * DAY_MS);
+const fromJulian = (julian: number) => new Date((julian + 0.5 - J1970) * DAY_MS);
 
 /** The sun's rise and set on the day that contains `date`, at `lat`/`lng` (degrees, east positive).
  * Pass the local noon of the day you mean. Null at a place and date where the sun does not cross
@@ -19,17 +19,17 @@ const fromJulian = (j: number) => new Date((j + 0.5 - J1970) * DAY_MS);
 export function sunTimes(date: Date, lat: number, lng: number): { rise: Date; set: Date } | null {
   const lw = RAD * -lng;
   const phi = RAD * lat;
-  const n = Math.round(toDays(date) - J0 - lw / (2 * Math.PI));
-  const ds = J0 + lw / (2 * Math.PI) + n;
-  const M = RAD * (357.5291 + 0.98560028 * ds);
-  const C = RAD * (1.9148 * Math.sin(M) + 0.02 * Math.sin(2 * M) + 0.0003 * Math.sin(3 * M));
-  const L = M + C + RAD * 102.9372 + Math.PI;
-  const dec = Math.asin(Math.sin(OBLIQUITY) * Math.sin(L));
-  const transit = (a: number) => J2000 + a + 0.0053 * Math.sin(M) - 0.0069 * Math.sin(2 * L);
+  const cycle = Math.round(toDays(date) - J0 - lw / (2 * Math.PI));
+  const ds = J0 + lw / (2 * Math.PI) + cycle;
+  const meanAnomaly = RAD * (357.5291 + 0.98560028 * ds);
+  const equationOfCenter = RAD * (1.9148 * Math.sin(meanAnomaly) + 0.02 * Math.sin(2 * meanAnomaly) + 0.0003 * Math.sin(3 * meanAnomaly));
+  const eclipticLongitude = meanAnomaly + equationOfCenter + RAD * 102.9372 + Math.PI;
+  const dec = Math.asin(Math.sin(OBLIQUITY) * Math.sin(eclipticLongitude));
+  const transit = (approx: number) => J2000 + approx + 0.0053 * Math.sin(meanAnomaly) - 0.0069 * Math.sin(2 * eclipticLongitude);
   const cosW = (Math.sin(-0.833 * RAD) - Math.sin(phi) * Math.sin(dec)) / (Math.cos(phi) * Math.cos(dec));
   if (cosW < -1 || cosW > 1) return null;
-  const w = Math.acos(cosW);
+  const hourAngle = Math.acos(cosW);
   const noon = transit(ds);
-  const set = transit(J0 + (w + lw) / (2 * Math.PI) + n);
+  const set = transit(J0 + (hourAngle + lw) / (2 * Math.PI) + cycle);
   return { rise: fromJulian(noon - (set - noon)), set: fromJulian(set) };
 }

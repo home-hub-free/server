@@ -24,8 +24,8 @@ const sock = (): dgram.Socket => {
 
 /** One packet to each address. */
 export function knock(ips: string[]): void {
-  const s = sock();
-  for (const ip of ips) s.send(Buffer.from([0]), PORT, ip, () => {});
+  const udp = sock();
+  for (const ip of ips) udp.send(Buffer.from([0]), PORT, ip, () => {});
 }
 
 /** Parse `ip -j -4 neigh`: who answered. `fresh` = the kernel confirmed that address within its last seconds. */
@@ -33,8 +33,8 @@ export function parseNeighbours(json: string): Neighbour[] {
   let rows: any[] = [];
   try { rows = JSON.parse(json); } catch { return []; }
   return (Array.isArray(rows) ? rows : [])
-    .filter((r) => r && typeof r.dst === "string" && typeof r.lladdr === "string")
-    .map((r) => ({ ip: r.dst, mac: String(r.lladdr).toLowerCase(), fresh: Array.isArray(r.state) && r.state.includes("REACHABLE") }));
+    .filter((entry) => entry && typeof entry.dst === "string" && typeof entry.lladdr === "string")
+    .map((entry) => ({ ip: entry.dst, mac: String(entry.lladdr).toLowerCase(), fresh: Array.isArray(entry.state) && entry.state.includes("REACHABLE") }));
 }
 
 /** The kernel's neighbour table right now. Empty when `ip` cannot be run. */
@@ -47,11 +47,11 @@ export function neighbours(): Promise<Neighbour[]> {
 /** Every other address of the hub's own network (a /24 at most), to find a phone whose address changed. */
 export function subnet(ifaces = os.networkInterfaces()): string[] {
   for (const list of Object.values(ifaces)) {
-    for (const a of list ?? []) {
-      if (a.family !== "IPv4" || a.internal) continue;
-      const [x, y, z, own] = a.address.split(".").map(Number);
+    for (const entry of list ?? []) {
+      if (entry.family !== "IPv4" || entry.internal) continue;
+      const [first, second, third, own] = entry.address.split(".").map(Number);
       const out: string[] = [];
-      for (let i = 1; i < 255; i++) if (i !== own) out.push(`${x}.${y}.${z}.${i}`);
+      for (let host = 1; host < 255; host++) if (host !== own) out.push(`${first}.${second}.${third}.${host}`);
       return out;
     }
   }

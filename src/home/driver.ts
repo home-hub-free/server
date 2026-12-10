@@ -54,16 +54,16 @@ const lastWrite = new Map<string, number>();
 const answered = new Map<string, number>();
 
 const iso = (ms: number) => new Date(ms).toISOString();
-const ms = (s: string | null | undefined) => (s ? Date.parse(s) || 0 : 0);
-const lower = (s: unknown) => String(s ?? "").trim().toLowerCase();
+const ms = (stamp: string | null | undefined) => (stamp ? Date.parse(stamp) || 0 : 0);
+const lower = (value: unknown) => String(value ?? "").trim().toLowerCase();
 
 /** Who the cameras and voices name right now (a live read, not a position guess), and whether any room senses a body. */
 export function evidence(rooms: Record<string, RoomDigest>): { named: Set<string>; sensed: boolean } {
   const named = new Set<string>();
   let sensed = false;
-  for (const r of Object.values(rooms)) {
-    if ((r.count ?? 0) > 0 || (r.people?.length ?? 0) > 0 || r.source.includes("pir")) sensed = true;
-    for (const p of r.people ?? []) if (p.cls === "household" && p.id && !p.assumed) named.add(lower(p.id));
+  for (const room of Object.values(rooms)) {
+    if ((room.count ?? 0) > 0 || (room.people?.length ?? 0) > 0 || room.source.includes("pir")) sensed = true;
+    for (const person of room.people ?? []) if (person.cls === "household" && person.id && !person.assumed) named.add(lower(person.id));
   }
   return { named, sensed };
 }
@@ -89,8 +89,8 @@ function sensor(id: string, name: string, value: boolean, was: boolean): void {
 }
 
 function dropSensor(id: string): void {
-  const i = nodes.findIndex((n) => n.id === id);
-  if (i >= 0) nodes.splice(i, 1);
+  const index = nodes.findIndex((node) => node.id === id);
+  if (index >= 0) nodes.splice(index, 1);
   NodesDB.delete(id);
 }
 
@@ -102,59 +102,59 @@ function dropSensor(id: string): void {
 export function step(now: number, table: Neighbour[] | null, rooms: Record<string, RoomDigest>): boolean {
   if (!startedAt) startedAt = now;
   const users = usersRepo.list();
-  const phones = new Map(phonesRepo.all().map((p) => [p.user_id, p]));
+  const phones = new Map(phonesRepo.all().map((phone) => [phone.user_id, phone]));
   const { named, sensed } = evidence(rooms);
   if (sensed) kept.sensedAt = now;
   let changed = false;
 
-  for (const u of users) {
-    const phone = phones.get(u.id);
-    const isNamed = named.has(lower(u.id));
-    const m: MemberState = kept.members[u.id] ?? { where: "unknown", since: now, returnedAt: 0, namedAt: 0 };
-    if (isNamed) m.namedAt = now;
+  for (const user of users) {
+    const phone = phones.get(user.id);
+    const isNamed = named.has(lower(user.id));
+    const member: MemberState = kept.members[user.id] ?? { where: "unknown", since: now, returnedAt: 0, namedAt: 0 };
+    if (isNamed) member.namedAt = now;
 
-    let answeredAt = phone ? answered.get(u.id) ?? ms(phone.last_answer) : 0;
+    let answeredAt = phone ? answered.get(user.id) ?? ms(phone.last_answer) : 0;
     if (phone && table) {
-      const hit = table.find((n) => n.fresh && n.mac === phone.mac);
-      const gap = phonesRepo.openGap(u.id);
+      const hit = table.find((neighbour) => neighbour.fresh && neighbour.mac === phone.mac);
+      const gap = phonesRepo.openGap(user.id);
       if (hit) {
         answeredAt = now;
-        answered.set(u.id, now);
+        answered.set(user.id, now);
         if (gap) phonesRepo.closeGap(gap.id, iso(now));
-        if (gap || hit.ip !== phone.ip || now - (lastWrite.get(u.id) ?? 0) >= GAP_AFTER_MS) {
-          phonesRepo.answered(u.id, iso(now), hit.ip);
-          lastWrite.set(u.id, now);
+        if (gap || hit.ip !== phone.ip || now - (lastWrite.get(user.id) ?? 0) >= GAP_AFTER_MS) {
+          phonesRepo.answered(user.id, iso(now), hit.ip);
+          lastWrite.set(user.id, now);
         }
       } else {
         // Silence is counted from the hub's own start: the time it was down is not the phone's silence.
         const from = Math.max(answeredAt, startedAt);
-        if (!gap && now - from >= GAP_AFTER_MS) phonesRepo.addGap(u.id, iso(from));
+        if (!gap && now - from >= GAP_AFTER_MS) phonesRepo.addGap(user.id, iso(from));
         else if (gap && !gap.seen_inside && isNamed && now - ms(gap.from_ts) >= AWAY_AFTER_MS) phonesRepo.markGap(gap.id);
       }
     }
 
-    const before = m.where;
-    const where = whereIs({ paired: !!phone, answeredAt, namedAt: m.namedAt }, m.where, now, startedAt);
-    if (where !== m.where) {
-      if (where === "home" && m.where === "away") {
-        if (now - m.since >= RETURN_AFTER_MS) m.returnedAt = now;
+    const before = member.where;
+    const where = whereIs({ paired: !!phone, answeredAt, namedAt: member.namedAt }, member.where, now, startedAt);
+    if (where !== member.where) {
+      if (where === "home" && member.where === "away") {
+        if (now - member.since >= RETURN_AFTER_MS) member.returnedAt = now;
         if (kept.stays) kept.stays = null; // a member is back: whoever stayed is no longer alone with the house
       }
-      log(EVENT_TYPES.info, [`home: ${u.id} ${m.where} -> ${where}`]);
-      m.where = where;
-      m.since = now;
+      log(EVENT_TYPES.info, [`home: ${user.id} ${member.where} -> ${where}`]);
+      member.where = where;
+      member.since = now;
       changed = true;
     }
-    kept.members[u.id] = m;
+    kept.members[user.id] = member;
 
-    if (phone && where !== "unknown") sensor(memberNodeId(u.id), `${u.displayName} en casa`, where === "home", before === "home");
-    else if (!phone && findNode(memberNodeId(u.id))) dropSensor(memberNodeId(u.id));
+    if (phone && where !== "unknown") sensor(memberNodeId(user.id), `${user.displayName} en casa`, where === "home", before === "home");
+    else if (!phone && findNode(memberNodeId(user.id))) dropSensor(memberNodeId(user.id));
   }
-  for (const id of Object.keys(kept.members)) if (!users.some((u) => u.id === id)) { delete kept.members[id]; dropSensor(memberNodeId(id)); changed = true; }
+  for (const id of Object.keys(kept.members)) if (!users.some((user) => user.id === id)) { delete kept.members[id]; dropSensor(memberNodeId(id)); changed = true; }
 
   const houseBefore = kept.house;
   const house = houseIs({
-    members: users.map((u) => kept.members[u.id].where), sensedAt: kept.sensedAt, stays: !!kept.stays,
+    members: users.map((user) => kept.members[user.id].where), sensedAt: kept.sensedAt, stays: !!kept.stays,
     now, since: startedAt, prev: kept.house,
   });
   if (house !== kept.house) {
@@ -187,19 +187,19 @@ export interface HomeNow { house: House; since: string | null; stays: { who: str
 /** The reading as every consumer sees it; null while the hub is not watching (a sim hub, a test). */
 export function homeNow(now = Date.now()): HomeNow | null {
   if (!startedAt) return null;
-  const phones = new Map(phonesRepo.all().map((p) => [p.user_id, p]));
+  const phones = new Map(phonesRepo.all().map((phone) => [phone.user_id, phone]));
   return {
     house: kept.house,
     since: kept.houseSince ? iso(kept.houseSince) : null,
     stays: kept.stays ? { who: kept.stays.who, since: iso(kept.stays.since) } : null,
     awayAfterS: AWAY_AFTER_MS / 1000,
-    members: usersRepo.list().map((u) => {
-      const m = kept.members[u.id];
-      const phone = phones.get(u.id);
-      const gap = phone ? phonesRepo.openGap(u.id) : undefined;
+    members: usersRepo.list().map((user) => {
+      const member = kept.members[user.id];
+      const phone = phones.get(user.id);
+      const gap = phone ? phonesRepo.openGap(user.id) : undefined;
       return {
-        id: u.id, name: u.displayName, where: m?.where ?? "unknown", since: iso(m?.since ?? now),
-        ...(m?.returnedAt ? { returnedAt: iso(m.returnedAt) } : {}),
+        id: user.id, name: user.displayName, where: member?.where ?? "unknown", since: iso(member?.since ?? now),
+        ...(member?.returnedAt ? { returnedAt: iso(member.returnedAt) } : {}),
         phone: phone
           ? { label: phone.label, pairedAt: phone.paired_at, lastAnswer: phone.last_answer, repair: !!gap && !!gap.seen_inside && now - ms(gap.from_ts) >= REPAIR_AFTER_MS }
           : null,
@@ -211,10 +211,10 @@ export function homeNow(now = Date.now()): HomeNow | null {
 /** Is this person (an id or a display name; «casa» = the household) known to be out? Unknown is never away. */
 export function awayNow(target: string): boolean {
   if (!startedAt) return false;
-  const t = lower(target);
-  if (t === "casa") return kept.house === "empty";
-  const u = usersRepo.list().find((x) => lower(x.id) === t || lower(x.displayName) === t);
-  return !!u && kept.members[u.id]?.where === "away";
+  const wanted = lower(target);
+  if (wanted === "casa") return kept.house === "empty";
+  const user = usersRepo.list().find((candidate) => lower(candidate.id) === wanted || lower(candidate.displayName) === wanted);
+  return !!user && kept.members[user.id]?.where === "away";
 }
 
 /** Someone with no phone on the roster stays in the house («se queda mi mamá»): it is occupied until a member is back. */
@@ -227,11 +227,11 @@ export function setStays(on: boolean, who = ""): HomeNow | null {
 
 /** The hardware address the hub's network knows for an IP, asking once more when it has none yet. */
 async function macOf(ip: string): Promise<string | null> {
-  const find = async () => (await neighbours()).find((n) => n.ip === ip)?.mac ?? null;
+  const find = async () => (await neighbours()).find((neighbour) => neighbour.ip === ip)?.mac ?? null;
   const first = await find();
   if (first) return first;
   knock([ip]);
-  await new Promise((r) => setTimeout(r, 1500));
+  await new Promise((resolve) => setTimeout(resolve, 1500));
   return find();
 }
 
@@ -241,7 +241,7 @@ export type PairResult = { ok: true } | { ok: false; why: "not-on-wifi" | "taken
 export async function pair(userId: string, ip: string, label: string): Promise<PairResult> {
   const mac = normalMac((await macOf(ip)) ?? "");
   if (!mac) return { ok: false, why: "not-on-wifi" };
-  if (phonesRepo.all().some((p) => p.mac === mac && p.user_id !== userId)) return { ok: false, why: "taken" };
+  if (phonesRepo.all().some((phone) => phone.mac === mac && phone.user_id !== userId)) return { ok: false, why: "taken" };
   const now = Date.now();
   phonesRepo.pair({ user_id: userId, mac, ip, label, paired_at: iso(now), last_answer: iso(now) });
   lastWrite.set(userId, now);
@@ -267,7 +267,7 @@ export async function seenOn(userId: string, ip: string): Promise<void> {
   if (!phone) return;
   const mac = normalMac((await macOf(ip)) ?? "");
   if (!mac || mac === phone.mac) return;
-  if (phonesRepo.all().some((p) => p.mac === mac && p.user_id !== userId)) return;
+  if (phonesRepo.all().some((paired) => paired.mac === mac && paired.user_id !== userId)) return;
   phonesRepo.moved(userId, mac, ip);
   log(EVENT_TYPES.info, [`home: ${userId}'s phone answers under a new address; pairing updated`]);
 }
@@ -275,14 +275,14 @@ export async function seenOn(userId: string, ip: string): Promise<void> {
 async function tick(): Promise<void> {
   const phones: PhoneRow[] = phonesRepo.all();
   const now = Date.now();
-  const ips = phones.map((p) => p.ip).filter((x): x is string => !!x);
-  const silent = phones.some((p) => now - Math.max(answered.get(p.user_id) ?? ms(p.last_answer), startedAt) >= GAP_AFTER_MS);
+  const ips = phones.map((phone) => phone.ip).filter((ip): ip is string => !!ip);
+  const silent = phones.some((phone) => now - Math.max(answered.get(phone.user_id) ?? ms(phone.last_answer), startedAt) >= GAP_AFTER_MS);
   const all = silent && now - lastSweep >= SWEEP_MS ? subnet() : [];
   if (all.length) lastSweep = now;
   if (phones.length) {
     knock([...ips, ...all]);
     setTimeout(() => knock(ips), SECOND_KNOCK_MS).unref();
-    await new Promise((r) => setTimeout(r, READ_AFTER_MS));
+    await new Promise((resolve) => setTimeout(resolve, READ_AFTER_MS));
   }
   step(Date.now(), phones.length ? await neighbours() : [], liveRooms());
 }
@@ -294,7 +294,7 @@ export function initHome(): void {
   if (stored?.members) kept = { ...kept, ...stored };
   startedAt = Date.now();
   phonesRepo.prune(iso(startedAt - KEEP_GAPS_MS));
-  const run = () => tick().catch((e) => log(EVENT_TYPES.error, [`home: tick failed: ${(e as Error)?.message ?? e}`]));
+  const run = () => tick().catch((error) => log(EVENT_TYPES.error, [`home: tick failed: ${(error as Error)?.message ?? error}`]));
   run();
   handle = setInterval(run, TICK_MS);
   handle.unref();
@@ -304,5 +304,5 @@ export function initHome(): void {
 export function __resetHome(): void {
   kept = { members: {}, house: "unknown", houseSince: 0, stays: null, sensedAt: 0 };
   startedAt = 0; lastSweep = 0; lastWrite.clear(); answered.clear();
-  for (const n of [...nodes]) if (n.category === HOME_CATEGORY) nodes.splice(nodes.indexOf(n), 1);
+  for (const node of [...nodes]) if (node.category === HOME_CATEGORY) nodes.splice(nodes.indexOf(node), 1);
 }

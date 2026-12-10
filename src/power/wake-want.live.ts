@@ -7,7 +7,7 @@ import { wakeWant, type WakeWhy } from "./wake-want";
 
 export function liveWakeWant(node: Node): { s: number; why: WakeWhy } {
   return wakeWant(node.id, EffectsDB.getAll(), (id) => {
-    const t = nodes.find((n) => n.id === id);
-    return t ? { category: t.category, value: t.value, channels: t.channels } : undefined;
+    const found = nodes.find((candidate) => candidate.id === id);
+    return found ? { category: found.category, value: found.value, channels: found.channels } : undefined;
   });
 }

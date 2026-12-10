@@ -48,7 +48,7 @@ export const HOUSEHOLD = "casa";
 /** Where the reminder's person is now, and who that is: for HOUSEHOLD, the first member seen (not a guest). */
 export function personSeen(rooms: Record<string, RoomDigest>, target: string): { zone: string; person: string } | undefined {
   if (target.trim().toLowerCase() === HOUSEHOLD) {
-    for (const r of Object.values(rooms)) for (const p of r.people ?? []) if (p.id && !p.id.startsWith("guest:")) return { zone: r.zone, person: p.id };
+    for (const room of Object.values(rooms)) for (const person of room.people ?? []) if (person.id && !person.id.startsWith("guest:")) return { zone: room.zone, person: person.id };
     return undefined;
   }
   const zone = personZone(rooms, target);
@@ -56,11 +56,11 @@ export function personSeen(rooms: Record<string, RoomDigest>, target: string): {
 }
 
 export function personZone(rooms: Record<string, RoomDigest>, target: string): string | undefined {
-  const t = target.trim().toLowerCase();
-  if (!t) return undefined;
-  for (const r of Object.values(rooms)) {
-    for (const p of r.people ?? []) {
-      if ((p.id && p.id.toLowerCase() === t) || (p.name && p.name.trim().toLowerCase() === t)) return r.zone;
+  const wanted = target.trim().toLowerCase();
+  if (!wanted) return undefined;
+  for (const room of Object.values(rooms)) {
+    for (const person of room.people ?? []) {
+      if ((person.id && person.id.toLowerCase() === wanted) || (person.name && person.name.trim().toLowerCase() === wanted)) return room.zone;
     }
   }
   return undefined;
@@ -74,25 +74,25 @@ export type DeliveryPlan =
 /** Decide how a due timer/reminder is delivered. A general timer announces to its stored zone (or
  *  house-wide). A PERSON-TARGETED reminder late-binds to wherever the person is now; if unreachable it
  *  HOLDS within a bounded window (don't blurt to an empty house), then quiet-surfaces. Pure. */
-export function planDelivery(t: TimerRow, rooms: Record<string, RoomDigest>, now: Date, away: (person: string) => boolean = () => false): DeliveryPlan {
-  if (!t.for_person) return { action: "announce", zone: t.zone };
+export function planDelivery(timer: TimerRow, rooms: Record<string, RoomDigest>, now: Date, away: (person: string) => boolean = () => false): DeliveryPlan {
+  if (!timer.for_person) return { action: "announce", zone: timer.zone };
   // An entry for a person with no hour («cuando te vea», David 2026-12-03): said the first time its person is seen in the
   // house's waking hours, however many days that takes. It is never dropped to the quiet surface. One calendar (David,
   // 2026-12-04): the same for an all-day calendar entry for a person as for the reminders stored before it.
-  if ((t.kind === "reminder" || t.kind === "event") && t.all_day === 1) {
+  if ((timer.kind === "reminder" || timer.kind === "event") && timer.all_day === 1) {
     const awake = now.getHours() >= WHEN_SEEN_FROM && now.getHours() < WHEN_SEEN_UNTIL;
-    const seen = awake ? personSeen(rooms, t.for_person) : undefined;
-    return seen ? { action: "announce", ...seen } : { action: "hold", reason: awake ? `${t.for_person} not seen yet` : "outside waking hours" };
+    const seen = awake ? personSeen(rooms, timer.for_person) : undefined;
+    return seen ? { action: "announce", ...seen } : { action: "hold", reason: awake ? `${timer.for_person} not seen yet` : "outside waking hours" };
   }
-  const seen = personSeen(rooms, t.for_person);
+  const seen = personSeen(rooms, timer.for_person);
   if (seen) return { action: "announce", ...seen };
   // Known to be out of the house (home/driver.ts): the line waits for them to walk in, however long that takes.
-  if (away(t.for_person)) return { action: "hold", reason: `${t.for_person} is out` };
-  const fireAtMs = t.fire_at ? Date.parse(t.fire_at) : now.getTime();
+  if (away(timer.for_person)) return { action: "hold", reason: `${timer.for_person} is out` };
+  const fireAtMs = timer.fire_at ? Date.parse(timer.fire_at) : now.getTime();
   const waited = now.getTime() - (Number.isNaN(fireAtMs) ? now.getTime() : fireAtMs);
   return waited < HOLD_WINDOW_MS
-    ? { action: "hold", reason: `${t.for_person} not reachable` }
-    : { action: "quiet-surface", reason: `${t.for_person} not reachable after hold window` };
+    ? { action: "hold", reason: `${timer.for_person} not reachable` }
+    : { action: "quiet-surface", reason: `${timer.for_person} not reachable after hold window` };
 }
 
 /** Fire every due timer/reminder at `now`. General timers announce immediately; person-targeted reminders
@@ -110,38 +110,38 @@ export function fireDue(
   const getRooms = (): Record<string, RoomDigest> => (rooms ??= liveRooms(now.getTime()));
 
   const fired: TimerRow[] = [];
-  for (const t of repo.due(now.toISOString())) {
-    const plan: DeliveryPlan = t.for_person
-      ? planDelivery(t, getRooms(), now, opts.away ?? awayNow)
-      : { action: "announce", zone: t.zone };
+  for (const timer of repo.due(now.toISOString())) {
+    const plan: DeliveryPlan = timer.for_person
+      ? planDelivery(timer, getRooms(), now, opts.away ?? awayNow)
+      : { action: "announce", zone: timer.zone };
     if (plan.action === "hold") continue; // leave pending; the next tick re-checks reachability
     // A deferred command («apaga la luz en diez minutos») performs its device writes now, each one isolated.
-    for (const a of actionsOf(t)) {
+    for (const action of actionsOf(timer)) {
       try {
-        actuate(a, t);
-      } catch (e) {
-        log(EVENT_TYPES.error, [`Timer ${t.id}: action on ${a.id} failed: ${(e as Error)?.message ?? e}`]);
+        actuate(action, timer);
+      } catch (error) {
+        log(EVENT_TYPES.error, [`Timer ${timer.id}: action on ${action.id} failed: ${(error as Error)?.message ?? error}`]);
       }
     }
     // LOCAL_AGENDA: an event with no explicit message speaks its deterministic reminder line; an entry that changes
     // devices and has no words of its own changes them in silence («apaga el aire a las 11»).
-    const silent = actionsOf(t).length > 0;
-    const line = t.message ?? (t.kind === "event" && !silent ? eventAnnouncement(t, now) : null);
+    const silent = actionsOf(timer).length > 0;
+    const line = timer.message ?? (timer.kind === "event" && !silent ? eventAnnouncement(timer, now) : null);
     if (line) {
       try {
         // A line for a person, in the room where they are, goes with the house's manners (attention first when
         // the room is talking); a timer and a line for the whole house just speak.
-        if (plan.action === "announce" && t.for_person && plan.zone && opts.remind) opts.remind(line, plan.zone, plan.person ?? t.for_person);
+        if (plan.action === "announce" && timer.for_person && plan.zone && opts.remind) opts.remind(line, plan.zone, plan.person ?? timer.for_person);
         else if (plan.action === "announce") announce(line, plan.zone);
-        else quietSurface({ ...t, message: line }); // undeliverable personal line → quiet surface, never broadcast
+        else quietSurface({ ...timer, message: line }); // undeliverable personal line → quiet surface, never broadcast
       } catch {
         // A failing speaker/surface must not wedge the tick or re-fire the timer.
       }
     }
     // A recurring row re-arms onto its next occurrence instead of retiring (LOCAL_AGENDA).
-    const advanced = advanceRecurring(t, now, repo);
-    if (!advanced) repo.markFired(t.id);
-    fired.push(t);
+    const advanced = advanceRecurring(timer, now, repo);
+    if (!advanced) repo.markFired(timer.id);
+    fired.push(timer);
   }
   if (fired.length) notifyAgendaChanged({ reason: "fire" });
   return fired;
@@ -149,24 +149,24 @@ export function fireDue(
 
 /** Move a recurring row to its next occurrence after `now` (preserving the event's duration). Returns
  *  false for a one-shot (or a rule that can't advance), so the caller retires it. */
-function advanceRecurring(t: TimerRow, now: Date, repo: TimersRepo): boolean {
-  const rule = parseRecurrence(t.recurrence);
-  if (!rule || !t.fire_at) return false;
-  const anchorMs = Date.parse(t.fire_at);
+function advanceRecurring(timer: TimerRow, now: Date, repo: TimersRepo): boolean {
+  const rule = parseRecurrence(timer.recurrence);
+  if (!rule || !timer.fire_at) return false;
+  const anchorMs = Date.parse(timer.fire_at);
   if (Number.isNaN(anchorMs)) return false;
   // "after" is the later of now and the current occurrence, so an event announced 30 min early
   // doesn't re-arm onto the same start it just announced.
   const after = new Date(Math.max(now.getTime(), anchorMs));
   const next = nextOccurrence(new Date(anchorMs), rule, after);
   if (!next) return false;
-  const duration = t.end_at ? Math.max(0, Date.parse(t.end_at) - anchorMs) : null;
-  repo.advance(t.id, next.toISOString(), duration == null ? null : new Date(next.getTime() + duration).toISOString());
+  const duration = timer.end_at ? Math.max(0, Date.parse(timer.end_at) - anchorMs) : null;
+  repo.advance(timer.id, next.toISOString(), duration == null ? null : new Date(next.getTime() + duration).toISOString());
   return true;
 }
 
 /** Default quiet surface: a logged note (never spoken). Replace with a dashboard/phone-note store later. */
-function defaultQuietSurface(t: TimerRow): void {
-  log(EVENT_TYPES.info, [`reminder for ${t.for_person} held out (not reachable); kept quiet:`, t.message ?? ""]);
+function defaultQuietSurface(timer: TimerRow): void {
+  log(EVENT_TYPES.info, [`reminder for ${timer.for_person} held out (not reachable); kept quiet:`, timer.message ?? ""]);
 }
 
 /**
@@ -190,11 +190,11 @@ export function resolveFireAt(
     const at = opts.at.trim();
     const hm = /^(\d{1,2}):(\d{2})$/.exec(at);
     if (hm) {
-      const h = Number(hm[1]);
-      const m = Number(hm[2]);
-      if (h > 23 || m > 59) return null;
+      const hour = Number(hm[1]);
+      const minute = Number(hm[2]);
+      if (hour > 23 || minute > 59) return null;
       const fire = new Date(now);
-      fire.setHours(h, m, 0, 0);
+      fire.setHours(hour, minute, 0, 0);
       if (fire.getTime() <= now.getTime()) fire.setDate(fire.getDate() + 1);
       return fire.toISOString();
     }
@@ -233,20 +233,20 @@ export function stopTimers(): void {
  *  the announcer's say()). */
 /** Real write: the same door as a spoken command relayed by the reader — bypasses + latches the manual
  *  lock (a human asked for it, just earlier); a `setting` channel stays a setpoint (decideWritePolicy). */
-export function defaultActuate(a: TimerAction, t: Pick<TimerRow, "id">): void {
+export function defaultActuate(action: TimerAction, timer: Pick<TimerRow, "id">): void {
   const { findNode } = require("../handlers/node.handler");
   const { decideWritePolicy } = require("../routes/device-write-policy");
-  const node = findNode(a.id);
+  const node = findNode(action.id);
   if (!node) {
-    log(EVENT_TYPES.error, [`Timer ${t.id}: device ${a.id} not found`]);
+    log(EVENT_TYPES.error, [`Timer ${timer.id}: device ${action.id} not found`]);
     return;
   }
-  const channelRole = a.channel != null ? (node.channels ?? []).find((c: { key: string }) => c.key === a.channel)?.role : undefined;
+  const channelRole = action.channel != null ? (node.channels ?? []).find((declared: { key: string }) => declared.key === action.channel)?.role : undefined;
   const { latch } = decideWritePolicy({ source: "voice", onBehalfOf: "user", nodeManual: node.manual, channelRole });
   const write: Promise<unknown> =
-    a.channel != null ? node.setChannel(a.channel, a.value, "voice", latch) : node.manualTrigger(a.value, "voice", undefined, latch);
+    action.channel != null ? node.setChannel(action.channel, action.value, "voice", latch) : node.manualTrigger(action.value, "voice", undefined, latch);
   write.catch(() => {});
-  log(EVENT_TYPES.info, [`Timer ${t.id} fired: ${node.name} ${a.channel ? a.channel + "=" : ""}${JSON.stringify(a.value)}`]);
+  log(EVENT_TYPES.info, [`Timer ${timer.id} fired: ${node.name} ${action.channel ? action.channel + "=" : ""}${JSON.stringify(action.value)}`]);
 }
 
 /** A reminder for a person goes to the listen service (`POST /remind`, nlu/listen `engine.remind`): it says it at
@@ -256,7 +256,7 @@ function defaultRemind(text: string, zone: string, person: string): void {
   const axios = require("axios");
   axios
     .post(`${process.env.LISTEN_URL || "http://127.0.0.1:8144"}/remind`, { text, zone, person }, { timeout: 20000 })
-    .then((r: { data?: { ok?: boolean } }) => { if (!r.data?.ok) defaultAnnounce(text, zone); })
+    .then((response: { data?: { ok?: boolean } }) => { if (!response.data?.ok) defaultAnnounce(text, zone); })
     .catch(() => defaultAnnounce(text, zone));
 }
 

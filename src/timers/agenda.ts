@@ -36,22 +36,22 @@ export interface Occurrence {
   past: boolean;
 }
 
-const pad = (n: number) => String(n).padStart(2, "0");
+const pad = (value: number) => String(value).padStart(2, "0");
 
 /** Local-naive ISO minute ("YYYY-MM-DDTHH:MM") — the /events wire convention. */
-export function fmtLocal(d: Date): string {
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+export function fmtLocal(date: Date): string {
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-export function fmtLocalDate(d: Date): string {
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+export function fmtLocalDate(date: Date): string {
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
 const WEEKDAY = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
 
 /** "hoy"/"mañana"/"pasado mañana"/weekday for 3–6 days out; "" otherwise. */
 export function relativeDay(start: Date, now: Date): string {
-  const midnight = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const midnight = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
   const days = Math.round((midnight(start) - midnight(now)) / 86_400_000);
   if (days === 0) return "hoy";
   if (days === 1) return "mañana";
@@ -61,24 +61,24 @@ export function relativeDay(start: Date, now: Date): string {
 }
 
 /** Parse "YYYY-MM-DD" as LOCAL midnight (Date.parse would read it as UTC). */
-export function parseLocalDate(s: string): Date | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s.trim());
-  if (!m) return null;
-  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  return Number.isNaN(d.getTime()) ? null : d;
+export function parseLocalDate(text: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text.trim());
+  if (!match) return null;
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return Number.isNaN(date.getTime()) ? null : date;
 }
 
 /** Parse a local-naive ISO minute/second ("YYYY-MM-DDTHH:MM[:SS]") or a full ISO (with zone) instant. */
-export function parseWhen(s: string): Date | null {
-  const t = s.trim();
-  const local = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(t);
+export function parseWhen(text: string): Date | null {
+  const trimmed = text.trim();
+  const local = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(trimmed);
   if (local) {
-    const d = new Date(Number(local[1]), Number(local[2]) - 1, Number(local[3]), Number(local[4]), Number(local[5]), Number(local[6] ?? 0));
-    return Number.isNaN(d.getTime()) ? null : d;
+    const parsed = new Date(Number(local[1]), Number(local[2]) - 1, Number(local[3]), Number(local[4]), Number(local[5]), Number(local[6] ?? 0));
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
   }
-  const date = parseLocalDate(t);
+  const date = parseLocalDate(trimmed);
   if (date) return date;
-  const ms = Date.parse(t);
+  const ms = Date.parse(trimmed);
   return Number.isNaN(ms) ? null : new Date(ms);
 }
 
@@ -87,7 +87,7 @@ export function parseWhen(s: string): Date | null {
 export function rowMatchesOwner(row: TimerRow, owner: string | null | undefined, aliases: string[] = []): boolean {
   if (!owner) return true;
   if (!row.for_person) return true;
-  const want = new Set([owner, ...aliases].map((s) => s.trim().toLowerCase()).filter(Boolean));
+  const want = new Set([owner, ...aliases].map((name) => name.trim().toLowerCase()).filter(Boolean));
   return want.has(row.for_person.trim().toLowerCase());
 }
 
@@ -128,7 +128,7 @@ export function expandAgenda(rows: TimerRow[], from: Date, to: Date, now = new D
       });
     }
   }
-  out.sort((a, b) => a.start.localeCompare(b.start) || a.title.localeCompare(b.title));
+  out.sort((first, second) => first.start.localeCompare(second.start) || first.title.localeCompare(second.title));
   return out;
 }
 

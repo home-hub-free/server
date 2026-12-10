@@ -31,10 +31,10 @@ export interface Evidence {
  * restart never turns a person away on the strength of the time the hub itself was down. Until that much silence has
  * been watched the previous reading stands.
  */
-export function whereIs(e: Evidence, prev: Where, now: number, since: number, awayAfter = AWAY_AFTER_MS): Where {
-  const last = Math.max(e.answeredAt, e.namedAt);
+export function whereIs(evidence: Evidence, prev: Where, now: number, since: number, awayAfter = AWAY_AFTER_MS): Where {
+  const last = Math.max(evidence.answeredAt, evidence.namedAt);
   if (last && now - last < awayAfter) return "home";
-  if (!e.paired) return "unknown";
+  if (!evidence.paired) return "unknown";
   if (now - since < awayAfter) return prev;
   return "away";
 }
@@ -46,11 +46,11 @@ export type House = "occupied" | "empty" | "unknown";
  * wait, and nobody was left staying (a guest or a sitter with no phone: «se queda mi mamá»). With no phone paired the
  * house can be known occupied (a body is sensed) but never known empty.
  */
-export function houseIs(o: { members: Where[]; sensedAt: number; stays: boolean; now: number; since: number; prev: House; awayAfter?: number }): House {
-  const awayAfter = o.awayAfter ?? AWAY_AFTER_MS;
-  if (o.members.includes("home") || o.stays) return "occupied";
-  if (o.sensedAt && o.now - o.sensedAt < awayAfter) return "occupied";
-  if (!o.members.includes("away")) return "unknown";
-  if (o.now - o.since < awayAfter) return o.prev;
+export function houseIs(facts: { members: Where[]; sensedAt: number; stays: boolean; now: number; since: number; prev: House; awayAfter?: number }): House {
+  const awayAfter = facts.awayAfter ?? AWAY_AFTER_MS;
+  if (facts.members.includes("home") || facts.stays) return "occupied";
+  if (facts.sensedAt && facts.now - facts.sensedAt < awayAfter) return "occupied";
+  if (!facts.members.includes("away")) return "unknown";
+  if (facts.now - facts.since < awayAfter) return facts.prev;
   return "empty";
 }

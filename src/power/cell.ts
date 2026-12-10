@@ -15,11 +15,11 @@ export const CELL_FULL_MV = 4150;
 
 export function percentOf(mv: number): number {
   if (mv >= CURVE[0][0]) return 100;
-  for (let i = 1; i < CURVE.length; i++) {
-    const [v, p] = CURVE[i];
-    if (mv >= v) {
-      const [v0, p0] = CURVE[i - 1];
-      return p + ((mv - v) * (p0 - p)) / (v0 - v);
+  for (let index = 1; index < CURVE.length; index++) {
+    const [millivolts, percent] = CURVE[index];
+    if (mv >= millivolts) {
+      const [v0, p0] = CURVE[index - 1];
+      return percent + ((mv - millivolts) * (p0 - percent)) / (v0 - millivolts);
     }
   }
   return 0;

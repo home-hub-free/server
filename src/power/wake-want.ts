@@ -26,13 +26,13 @@ export interface WantTarget {
   channels?: ChannelSpec[];
 }
 
-const isOn = (v: unknown): boolean => (typeof v === "number" ? v > 0 : v === true);
+const isOn = (value: unknown): boolean => (typeof value === "number" ? value > 0 : value === true);
 
 /** Does this rule read the sensor? Its trigger, or a sensor/state condition of an arm. */
 function reads(effect: Effect, sensorId: string): boolean {
   if (effect.trigger.source === "sensor" && effect.trigger.nodeId === sensorId) return true;
   return effect.arms.some((arm) =>
-    arm.when.some((c) => (c.kind === "sensor" || c.kind === "state") && c.nodeId === sensorId),
+    arm.when.some((condition) => (condition.kind === "sensor" || condition.kind === "state") && condition.nodeId === sensorId),
   );
 }
 
@@ -41,12 +41,12 @@ export function wakeWant(
   effects: Effect[],
   target: (nodeId: string) => WantTarget | undefined,
 ): { s: number; why: WakeWhy } {
-  const readers = effects.filter((e) => e.enabled && !e.firedAt && reads(e, sensorId));
+  const readers = effects.filter((effect) => effect.enabled && !effect.firedAt && reads(effect, sensorId));
   if (!readers.length) return { s: WAKE_WANT_S.free, why: "free" };
-  const running = readers.some((e) =>
-    e.arms.some(({ set }) => {
-      const t = target(set.nodeId);
-      return t !== undefined && isOn(channelValue(t.category, set.channel, t.value, t.channels));
+  const running = readers.some((effect) =>
+    effect.arms.some(({ set }) => {
+      const node = target(set.nodeId);
+      return node !== undefined && isOn(channelValue(node.category, set.channel, node.value, node.channels));
     }),
   );
   const why: WakeWhy = running ? "running" : "wired";
