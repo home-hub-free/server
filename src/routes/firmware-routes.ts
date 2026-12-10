@@ -148,15 +148,37 @@ function chipMismatch(bin: Buffer, chip: string | null): string | null {
   return built ? null : "image is for esp8266";
 }
 
+/** The chip a request is for: named in `?chip=`, or esp8266 when its version header says so; null = unknown. */
+function requesterChip(request: Request): { chip: string | null; bad: boolean } {
+  const rawChip = typeof request.query.chip === "string" ? request.query.chip.toLowerCase() : "";
+  if (rawChip && !/^[a-z0-9]+$/.test(rawChip)) return { chip: null, bad: true };
+  // Express lower-cases header names; ESP sends x-ESP8266-version / x-ESP32-version.
+  const isEsp8266 = request.headers["x-esp8266-version"] !== undefined;
+  return { chip: rawChip || (isEsp8266 ? "esp8266" : null), bad: false };
+}
+
+/** The version the device says it runs. */
+function runningVersion(request: Request): string {
+  return (request.headers["x-esp8266-version"] as string) || (request.headers["x-esp32-version"] as string) || "";
+}
+
+/** Streams a build to the device with the MD5 it verifies. */
+function sendBuild(response: Response, category: string, bin: Buffer) {
+  const md5 = crypto.createHash("md5").update(bin).digest("hex");
+  response.setHeader("Content-Type", "application/octet-stream");
+  response.setHeader("Content-Length", bin.length);
+  response.setHeader(
+    "Content-Disposition",
+    `attachment; filename=${category}.bin`
+  );
+  response.setHeader("x-MD5", md5);
+  return response.send(bin);
+}
+
 function serveFirmware(request: Request, response: Response) {
   const category = request.params.category;
-  const rawChip = typeof request.query.chip === "string" ? request.query.chip.toLowerCase() : "";
-  if (rawChip && !/^[a-z0-9]+$/.test(rawChip)) {
-    return response.status(400).send("bad chip");
-  }
-  // Express lower-cases header names; ESP sends x-ESP8266-version / x-ESP32-version.
-  const esp8266Version = request.headers["x-esp8266-version"] as string | undefined;
-  const chip = rawChip || (esp8266Version !== undefined ? "esp8266" : null);
+  const { chip, bad } = requesterChip(request);
+  if (bad) return response.status(400).send("bad chip");
 
   const manifest = readManifest();
   const trial = pickTrial(category, chip, request.ip);
@@ -165,9 +187,7 @@ function serveFirmware(request: Request, response: Response) {
     return response.status(404).send("no firmware published for category");
   }
   const published = trial ? trial.version : manifest[pick.key];
-
-  const current = esp8266Version || (request.headers["x-esp32-version"] as string) || "";
-
+  const current = runningVersion(request);
   if (current && current === published) {
     return response.status(304).end();
   }
@@ -181,20 +201,12 @@ function serveFirmware(request: Request, response: Response) {
     return response.status(409).send(`firmware chip mismatch: ${mismatch}`);
   }
 
-  const md5 = crypto.createHash("md5").update(bin).digest("hex");
   // Delivery record: a device is pulling a new build (current -> published).
   log(EVENT_TYPES.info, [
     `OTA: serving ${pick.key} v${published} (${bin.length} bytes) to ${request.ip}` +
       (current ? ` [was v${current}]` : ""),
   ]);
-  response.setHeader("Content-Type", "application/octet-stream");
-  response.setHeader("Content-Length", bin.length);
-  response.setHeader(
-    "Content-Disposition",
-    `attachment; filename=${category}.bin`
-  );
-  response.setHeader("x-MD5", md5);
-  return response.send(bin);
+  return sendBuild(response, category, bin);
 }
 
 export function initFirmwareRoutes(app: Express) {

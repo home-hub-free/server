@@ -132,82 +132,100 @@ async function deletePrintFile(request: Request, response: Response) {
   if (done) audit(node, request, "deleted", request.params.name);
 }
 
-export function initPrinterRoutes(app: Express) {
-  // ── Reads (open) ──────────────────────────────────────────────────────────
-  for (const path of ["status", "files", "history", "sd-list", "power"]) {
-    app.get(`/printer/:id/${path}`, async (request, response) => {
-      const node = printerNode(request, response);
-      if (!node) return;
-      await forward(node, response, "get", `/${path}`, { params: request.query as Record<string, unknown> });
-    });
-  }
+const READ_PATHS = ["status", "files", "history", "sd-list", "power"];
 
-  // ── Camera (open, like every read) ────────────────────────────────────────
-  // The node's camera is a separate program on the same machine (printer-cam, port
-  // PRINTER_CAM_PORT, default 8081) so that it can never disturb a print. `camera`
-  // answers its health (502 = no camera service), `camera/snapshot` one JPEG, and
-  // `camera/stream` a live MJPEG stream piped through for as long as the viewer stays.
-  const camPaths: Record<string, string> = { camera: "/health", "camera/snapshot": "/snapshot", "camera/stream": "/stream" };
-  for (const [path, camPath] of Object.entries(camPaths)) {
-    app.get(`/printer/:id/${path}`, async (request, response) => {
-      const node = printerNode(request, response);
-      if (!node) return;
-      const live = camPath === "/stream";
-      const abort = new AbortController();
-      response.on("close", () => abort.abort());
-      try {
-        const upstream = await axios.request({
-          method: "get",
-          url: `http://${node.ip}:${camPort()}${camPath}`,
-          responseType: "stream",
-          timeout: live ? 0 : 20000,
-          signal: abort.signal,
-          validateStatus: () => true,
-        });
-        response.status(upstream.status);
-        for (const header of ["content-type", "content-length", "cache-control"]) {
-          if (upstream.headers?.[header]) response.setHeader(header, upstream.headers[header]);
-        }
-        // nginx (/api/) would otherwise buffer the stream into bursts.
-        if (live) response.setHeader("X-Accel-Buffering", "no");
-        upstream.data.on("error", () => response.end());
-        upstream.data.pipe(response);
-      } catch {
-        if (!response.headersSent) response.status(502).send({ error: "printer camera unreachable" });
+// The node's camera is a separate program on the same machine (printer-cam, port
+// PRINTER_CAM_PORT, default 8081) so that it can never disturb a print. `camera`
+// answers its health (502 = no camera service), `camera/snapshot` one JPEG, and
+// `camera/stream` a live MJPEG stream piped through for as long as the viewer stays.
+const CAMERA_PATHS: Record<string, string> = { camera: "/health", "camera/snapshot": "/snapshot", "camera/stream": "/stream" };
+
+// Each action takes its arguments in the JSON body and passes them on as the node's
+// query parameters: print {file} · upload-sd {file, name?, print?} · sd-print
+// {file} · power {on, force?} · pause / resume / cancel / clear-fault {}.
+const ACTION_FIELDS: Record<string, string[]> = {
+  print: ["file"],
+  "upload-sd": ["file", "name", "print"],
+  "sd-print": ["file"],
+  power: ["on", "force"],
+  pause: [],
+  resume: [],
+  cancel: [],
+  "clear-fault": [],
+};
+
+/** The handler of one of the printer's reads, passed on to the node as it comes. */
+function readPrinter(path: string) {
+  return async (request: Request, response: Response) => {
+    const node = printerNode(request, response);
+    if (!node) return;
+    await forward(node, response, "get", `/${path}`, { params: request.query as Record<string, unknown> });
+  };
+}
+
+/** The handler of one of the camera's paths: the camera program's answer piped through. */
+function pipeCamera(camPath: string) {
+  return async (request: Request, response: Response) => {
+    const node = printerNode(request, response);
+    if (!node) return;
+    const live = camPath === "/stream";
+    const abort = new AbortController();
+    response.on("close", () => abort.abort());
+    try {
+      const upstream = await axios.request({
+        method: "get",
+        url: `http://${node.ip}:${camPort()}${camPath}`,
+        responseType: "stream",
+        timeout: live ? 0 : 20000,
+        signal: abort.signal,
+        validateStatus: () => true,
+      });
+      response.status(upstream.status);
+      for (const header of ["content-type", "content-length", "cache-control"]) {
+        if (upstream.headers?.[header]) response.setHeader(header, upstream.headers[header]);
       }
-    });
+      // nginx (/api/) would otherwise buffer the stream into bursts.
+      if (live) response.setHeader("X-Accel-Buffering", "no");
+      upstream.data.on("error", () => response.end());
+      upstream.data.pipe(response);
+    } catch {
+      if (!response.headersSent) response.status(502).send({ error: "printer camera unreachable" });
+    }
+  };
+}
+
+/** An action's arguments as the node's query parameters: only the fields sent, a boolean as 1 or 0. */
+function actionParams(body: Record<string, unknown> | undefined, fields: string[]): Record<string, unknown> {
+  const params: Record<string, unknown> = {};
+  for (const field of fields) {
+    const value = body?.[field];
+    if (value === undefined || value === null || value === "") continue;
+    params[field] = typeof value === "boolean" ? (value ? "1" : "0") : String(value);
   }
+  return params;
+}
+
+/** The handler of one of the printer's actions, written to the audit log when the node took it. */
+function runPrinterAction(action: string, fields: string[]) {
+  return async (request: Request, response: Response) => {
+    const node = printerNode(request, response);
+    if (!node) return;
+    const params = actionParams(request.body, fields);
+    const done = await forward(node, response, "post", `/${action}`, { params });
+    if (done) audit(node, request, action, Object.values(params).join(" "));
+  };
+}
+
+export function initPrinterRoutes(app: Express) {
+  // Reads and the camera are open, like every read.
+  for (const path of READ_PATHS) app.get(`/printer/:id/${path}`, readPrinter(path));
+  for (const [path, camPath] of Object.entries(CAMERA_PATHS)) app.get(`/printer/:id/${path}`, pipeCamera(camPath));
 
   app.post("/printer/:id/files", requireAuth, uploadPrintFile);
   app.delete("/printer/:id/files/:name", requireAuth, deletePrintFile);
 
-  // ── Actions ───────────────────────────────────────────────────────────────
-  // Each takes its arguments in the JSON body and passes them on as the node's
-  // query parameters: print {file} · upload-sd {file, name?, print?} · sd-print
-  // {file} · power {on, force?} · pause / resume / cancel / clear-fault {}.
-  const actions: Record<string, string[]> = {
-    print: ["file"],
-    "upload-sd": ["file", "name", "print"],
-    "sd-print": ["file"],
-    power: ["on", "force"],
-    pause: [],
-    resume: [],
-    cancel: [],
-    "clear-fault": [],
-  };
-  for (const [action, fields] of Object.entries(actions)) {
-    app.post(`/printer/:id/${action}`, requireAuth, async (request, response) => {
-      const node = printerNode(request, response);
-      if (!node) return;
-      const params: Record<string, unknown> = {};
-      for (const field of fields) {
-        const value = request.body?.[field];
-        if (value === undefined || value === null || value === "") continue;
-        params[field] = typeof value === "boolean" ? (value ? "1" : "0") : String(value);
-      }
-      const done = await forward(node, response, "post", `/${action}`, { params });
-      if (done) audit(node, request, action, Object.values(params).join(" "));
-    });
+  for (const [action, fields] of Object.entries(ACTION_FIELDS)) {
+    app.post(`/printer/:id/${action}`, requireAuth, runPrinterAction(action, fields));
   }
 }
 

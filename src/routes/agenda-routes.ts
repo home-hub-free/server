@@ -39,55 +39,78 @@ function actionsFrom(body: Body): TimerAction[] | null | false {
 }
 
 /** Normalise the create/patch body into repo input. Returns an error string when invalid. */
-function readFields(body: Body, kind: TimerRow["kind"], partial: boolean): { input: UpdateTimerInput & { kind?: never }; error?: string } {
-  const input: UpdateTimerInput = {};
-  const has = (key: string) => Object.prototype.hasOwnProperty.call(body, key);
+type FieldsInput = UpdateTimerInput & { kind?: never };
+const hasField = (body: Body, key: string) => Object.prototype.hasOwnProperty.call(body, key);
 
-  if (has("title")) input.title = body.title == null ? null : String(body.title).trim();
-  if (has("message")) input.message = body.message == null ? null : String(body.message).trim();
-  if (has("notes")) input.notes = body.notes == null ? null : String(body.notes).trim() || null;
-  if (has("zone")) input.zone = body.zone ? String(body.zone).trim() : null;
-  if (has("for_person") || has("forPerson")) {
+/** The entry's words and where it belongs: title, message, notes, zone, person, all day. */
+function readTextFields(body: Body, input: UpdateTimerInput): void {
+  if (hasField(body, "title")) input.title = body.title == null ? null : String(body.title).trim();
+  if (hasField(body, "message")) input.message = body.message == null ? null : String(body.message).trim();
+  if (hasField(body, "notes")) input.notes = body.notes == null ? null : String(body.notes).trim() || null;
+  if (hasField(body, "zone")) input.zone = body.zone ? String(body.zone).trim() : null;
+  if (hasField(body, "for_person") || hasField(body, "forPerson")) {
     const person = body.for_person ?? body.forPerson;
     input.forPerson = person ? String(person).trim() : null;
   }
-  if (has("all_day") || has("allDay")) input.allDay = !!(body.all_day ?? body.allDay);
-  if (has("recurrence")) {
+  if (hasField(body, "all_day") || hasField(body, "allDay")) input.allDay = !!(body.all_day ?? body.allDay);
+}
+
+/** How the entry repeats and how long before its start it is said. Returns what is wrong, if anything. */
+function readRepeatFields(body: Body, input: UpdateTimerInput): string | undefined {
+  if (hasField(body, "recurrence")) {
     const recurrence = body.recurrence == null || body.recurrence === "" ? null : String(body.recurrence);
-    if (recurrence !== null && parseRecurrence(recurrence) === undefined) return { input, error: "invalid recurrence" };
+    if (recurrence !== null && parseRecurrence(recurrence) === undefined) return "invalid recurrence";
     input.recurrence = recurrence;
   }
-  if (has("remind_min") || has("remindMin")) {
+  if (hasField(body, "remind_min") || hasField(body, "remindMin")) {
     const given = body.remind_min ?? body.remindMin;
     if (given == null || given === "") input.remindMin = null;
     else {
       const minutes = Number(given);
-      if (!Number.isFinite(minutes) || minutes < 0) return { input, error: "remind_min must be a non-negative number of minutes" };
+      if (!Number.isFinite(minutes) || minutes < 0) return "remind_min must be a non-negative number of minutes";
       input.remindMin = Math.round(minutes);
     }
   }
-  if (has("start")) {
+  return undefined;
+}
+
+/** When the entry starts and ends. Returns what is wrong, if anything. */
+function readTimeFields(body: Body, input: UpdateTimerInput): string | undefined {
+  if (hasField(body, "start")) {
     const start = body.start == null ? null : parseWhen(String(body.start));
-    if (!start) return { input, error: "start must be a date (YYYY-MM-DD) or local datetime (YYYY-MM-DDTHH:MM)" };
+    if (!start) return "start must be a date (YYYY-MM-DD) or local datetime (YYYY-MM-DDTHH:MM)";
     if (input.allDay) start.setHours(0, 0, 0, 0);
     input.fireAt = start.toISOString();
   }
-  if (has("end")) {
+  if (hasField(body, "end")) {
     if (body.end == null || body.end === "") input.endAt = null;
     else {
       const end = parseWhen(String(body.end));
-      if (!end) return { input, error: "end must be a local datetime (YYYY-MM-DDTHH:MM)" };
+      if (!end) return "end must be a local datetime (YYYY-MM-DDTHH:MM)";
       input.endAt = end.toISOString();
     }
   }
-  if (!partial) {
-    if (!input.fireAt) return { input, error: "start is required" };
-    const label = kind === "event" ? input.title : input.message ?? input.title;
-    if (!label) return { input, error: kind === "event" ? "title is required" : "message is required" };
-    if (kind === "reminder" && !input.message) input.message = input.title ?? null;
-  }
-  if (input.fireAt && input.endAt && input.endAt < input.fireAt) return { input, error: "end must be after start" };
-  return { input };
+  return undefined;
+}
+
+/** What a new entry must carry: a start and its words. Returns what is missing, if anything. */
+function completeNewEntry(input: UpdateTimerInput, kind: TimerRow["kind"]): string | undefined {
+  if (!input.fireAt) return "start is required";
+  const label = kind === "event" ? input.title : input.message ?? input.title;
+  if (!label) return kind === "event" ? "title is required" : "message is required";
+  if (kind === "reminder" && !input.message) input.message = input.title ?? null;
+  return undefined;
+}
+
+function readFields(body: Body, kind: TimerRow["kind"], partial: boolean): { input: FieldsInput; error?: string } {
+  const input: UpdateTimerInput = {};
+  readTextFields(body, input);
+  const error =
+    readRepeatFields(body, input) ??
+    readTimeFields(body, input) ??
+    (partial ? undefined : completeNewEntry(input, kind)) ??
+    (input.fireAt && input.endAt && input.endAt < input.fireAt ? "end must be after start" : undefined);
+  return error ? { input, error } : { input };
 }
 
 /** Local window from query strings; `from` alone = that single day. */
