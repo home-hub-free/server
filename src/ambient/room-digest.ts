@@ -62,82 +62,99 @@ export interface RoomDigestInputs {
   voice?: Record<string, HeardPerson[]>;
 }
 
+/** Where the cameras name each household member by a live face read (a position hypothesis does not outrank a voice). */
+function namedByCameras(vision: Record<string, VisionDigest>): Map<string, string> {
+  const seenIn = new Map<string, string>();
+  for (const [zone, seen] of Object.entries(vision))
+    for (const person of seen.people) if (person.cls === "household" && person.id && !person.assumed) seenIn.set(String(person.id).toLowerCase(), zone);
+  return seenIn;
+}
+
+/** The voices recognised in a zone that the cameras do not already name, here or in another room. */
+function voicesToPlace(zone: string, heard: HeardPerson[], people: RoomPerson[] | undefined, seenIn: Map<string, string>): HeardPerson[] {
+  return heard.filter((heardVoice) => {
+    if (people?.some((person) => same(person.id, heardVoice.id) || same(person.name, heardVoice.name))) return false; // the cameras already name them here
+    const elsewhere = seenIn.get(heardVoice.id.toLowerCase());
+    return !(elsewhere && elsewhere !== zone); // the cameras name them in another room right now
+  });
+}
+
+/** People: the camera roster, with the voices recognised here naming whoever the cameras could not.
+ *  Returns the zone's people and how many of them a voice placed. */
+function peopleIn(zone: string, seen: VisionDigest | undefined, heardHere: HeardPerson[], seenIn: Map<string, string>, now: number): { people?: RoomPerson[]; placedCount: number } {
+  let people: RoomPerson[] | undefined = seen ? [...seen.people] : undefined;
+  const heard = voicesToPlace(zone, heardHere, people, seenIn);
+  const unnamed = (people ?? []).filter((person) => !person.name);
+  const placed: RoomPerson[] = [];
+  heard.forEach((heardVoice, index) => {
+    const heardAgoS = Math.max(0, Math.round((now - heardVoice.heardAt) / 1000));
+    const body = unnamed[index];
+    if (seen && !body && heardAgoS > VOICE_FRESH_S) return; // the cameras cover the room and see nobody unnamed: they left
+    const one = heard.length === 1 && unnamed.length === 1 ? body : undefined; // one voice, one unnamed body: it is theirs
+    if (body) people = people!.filter((person) => person !== body);
+    placed.push({
+      ...(one ? { dwellS: one.dwellS, moving: one.moving, posture: one.posture } : {}),
+      id: heardVoice.id, name: heardVoice.name, cls: "household", confidence: heardVoice.confidence, via: "voice", heardAgoS,
+    });
+  });
+  if (placed.length) people = [...(people ?? []), ...placed];
+  return { people, placedCount: placed.length };
+}
+
+/** Latest observation among the sources; PIR has no timestamp of its own, so fall back to `now`. */
+function latestObservation(seen: VisionDigest | undefined, sound: AmbientDigest | undefined, now: number): string {
+  const stamps = [seen?.observedAt, sound?.observedAt].filter((stamp): stamp is string => !!stamp);
+  return stamps.length
+    ? stamps.reduce((latest, stamp) => (stamp > latest ? stamp : latest))
+    : new Date(now).toISOString();
+}
+
+/** One zone's fused room. */
+function fuseZone(zone: string, inputs: RoomDigestInputs, seenIn: Map<string, string>, now: number): RoomDigest {
+  const seen = inputs.vision[zone];
+  const sound = inputs.ambient[zone];
+  const motion = inputs.pir[zone] === true;
+  const { people, placedCount } = peopleIn(zone, seen, inputs.voice?.[zone] ?? [], seenIn, now);
+
+  const source: RoomDigest["source"] = [];
+  if (seen) source.push("vision");
+  if (sound) source.push("ambient");
+  if (motion) source.push("pir");
+  if (placedCount) source.push("voice");
+
+  const occupied =
+    (seen ? seen.occupied || seen.count > 0 : false) || sound?.occupied === true || motion || placedCount > 0;
+
+  return {
+    zone,
+    occupied,
+    ...(seen ? { count: Math.max(seen.count, people!.length) } : {}),
+    ...(people ? { people } : {}),
+    ...(seen?.activity ? { activity: seen.activity } : {}),
+    ...(seen?.activityHint
+      ? { activityHint: seen.activityHint, activityHintConf: seen.activityHintConf ?? "low" }
+      : {}),
+    ...(sound?.activityLevel !== undefined ? { activityLevel: sound.activityLevel } : {}),
+    ...(sound?.noiseLevel !== undefined ? { noiseLevel: sound.noiseLevel } : {}),
+    source,
+    observedAt: latestObservation(seen, sound, now),
+  };
+}
+
 /** Fuse the three per-zone perception maps into one `rooms` world-model. A zone is emitted when ANY
  *  source is fresh/active for it (the stores already TTL-prune, so a zone present here has live data);
  *  the consumer applies its own activity threshold + identity confidence gate. */
 export function roomDigest(inputs: RoomDigestInputs, now = Date.now()): Record<string, RoomDigest> {
   const { ambient, vision, pir } = inputs;
-  const voice = inputs.voice ?? {};
-  // where the cameras name a household member by a live face read (a position hypothesis does not outrank a voice)
-  const seenIn = new Map<string, string>();
-  for (const [zone, seen] of Object.entries(vision))
-    for (const person of seen.people) if (person.cls === "household" && person.id && !person.assumed) seenIn.set(String(person.id).toLowerCase(), zone);
+  const seenIn = namedByCameras(vision);
   const zones = new Set<string>([
     ...Object.keys(ambient),
     ...Object.keys(vision),
-    ...Object.keys(voice),
+    ...Object.keys(inputs.voice ?? {}),
     ...Object.keys(pir).filter((zone) => pir[zone]),
   ]);
 
   const out: Record<string, RoomDigest> = {};
-  for (const zone of zones) {
-    const seen = vision[zone];
-    const sound = ambient[zone];
-    const motion = pir[zone] === true;
-
-    const source: RoomDigest["source"] = [];
-    if (seen) source.push("vision");
-    if (sound) source.push("ambient");
-    if (motion) source.push("pir");
-
-    // People: the camera roster, with the voices recognised here naming whoever the cameras could not.
-    let people: RoomPerson[] | undefined = seen ? [...seen.people] : undefined;
-    const heard = (voice[zone] ?? []).filter((heardVoice) => {
-      if (people?.some((person) => same(person.id, heardVoice.id) || same(person.name, heardVoice.name))) return false; // the cameras already name them here
-      const elsewhere = seenIn.get(heardVoice.id.toLowerCase());
-      return !(elsewhere && elsewhere !== zone); // the cameras name them in another room right now
-    });
-    const unnamed = (people ?? []).filter((person) => !person.name);
-    const placed: RoomPerson[] = [];
-    heard.forEach((heardVoice, index) => {
-      const heardAgoS = Math.max(0, Math.round((now - heardVoice.heardAt) / 1000));
-      const body = unnamed[index];
-      if (seen && !body && heardAgoS > VOICE_FRESH_S) return; // the cameras cover the room and see nobody unnamed: they left
-      const one = heard.length === 1 && unnamed.length === 1 ? body : undefined; // one voice, one unnamed body: it is theirs
-      if (body) people = people!.filter((person) => person !== body);
-      placed.push({
-        ...(one ? { dwellS: one.dwellS, moving: one.moving, posture: one.posture } : {}),
-        id: heardVoice.id, name: heardVoice.name, cls: "household", confidence: heardVoice.confidence, via: "voice", heardAgoS,
-      });
-    });
-    if (placed.length) {
-      people = [...(people ?? []), ...placed];
-      source.push("voice");
-    }
-
-    const occupied =
-      (seen ? seen.occupied || seen.count > 0 : false) || sound?.occupied === true || motion || placed.length > 0;
-
-    // Latest observation among the sources; PIR has no timestamp of its own, so fall back to `now`.
-    const stamps = [seen?.observedAt, sound?.observedAt].filter((stamp): stamp is string => !!stamp);
-    const observedAt = stamps.length
-      ? stamps.reduce((latest, stamp) => (stamp > latest ? stamp : latest))
-      : new Date(now).toISOString();
-
-    out[zone] = {
-      zone,
-      occupied,
-      ...(seen ? { count: Math.max(seen.count, people!.length) } : {}),
-      ...(people ? { people } : {}),
-      ...(seen?.activity ? { activity: seen.activity } : {}),
-      ...(seen?.activityHint
-        ? { activityHint: seen.activityHint, activityHintConf: seen.activityHintConf ?? "low" }
-        : {}),
-      ...(sound?.activityLevel !== undefined ? { activityLevel: sound.activityLevel } : {}),
-      ...(sound?.noiseLevel !== undefined ? { noiseLevel: sound.noiseLevel } : {}),
-      source,
-      observedAt,
-    };
-  }
+  for (const zone of zones) out[zone] = fuseZone(zone, inputs, seenIn, now);
   return out;
 }

@@ -169,53 +169,63 @@ export interface BriefTickDeps {
   latch: LatchStore;
 }
 
+type BriefFacts = NonNullable<Awaited<ReturnType<typeof assembleBrief>>>;
+
+/** The day's brief for a member, said in their room or left as a quiet note when they were never seen. */
+function deliverBrief(user: PublicUser, facts: BriefFacts, decision: BriefDecision, deps: BriefTickDeps): void {
+  if (decision.action !== "deliver") {
+    try {
+      deps.quietNote(user, buildBriefText(user.displayName, facts, "full"));
+    } catch {}
+    return;
+  }
+  const prefs = (user.prefs?.brief ?? {}) as BriefPrefs;
+  const depth = decision.shared ? "count" : prefs.depth === "count" ? "count" : "full";
+  // §2 acceptance: the deliver log carries the activity snapshot the gate saw.
+  log(EVENT_TYPES.info, [
+    `[brief] deliver for ${user.id} @${decision.zone}`,
+    `activity=${decision.activity ?? "n/a"} dwellS=${decision.dwellS ?? "n/a"} depth=${depth}`,
+  ]);
+  try {
+    deps.announce(buildBriefText(user.displayName, facts, depth), decision.zone);
+  } catch {
+    // A failing speaker must not wedge the tick; the latch still applies (a brief
+    // that errored at the speaker is not worth re-firing into the same broken sink).
+  }
+}
+
+/** One member's pass. Returns true when their brief is settled for today (said, kept quiet, or nothing to say). */
+async function briefMember(user: PublicUser, decision: BriefDecision, today: string, deps: BriefTickDeps): Promise<boolean> {
+  if (decision.action === "skip" || decision.action === "wait") return false;
+  if (decision.action === "defer") {
+    // §2 acceptance: log every defer with the activity snapshot; NO latch — re-evaluated
+    // next tick until they settle or the window closes.
+    log(EVENT_TYPES.info, [
+      `[brief] defer for ${user.id} @${decision.zone}`,
+      `activity=${decision.activity ?? "n/a"} dwellS=${decision.dwellS ?? "n/a"}`,
+    ]);
+    return false;
+  }
+  let facts;
+  try {
+    facts = await assembleBrief(user.id, today, deps.fetchers);
+  } catch (err: any) {
+    // calendar read failed — leave unlatched; the next tick retries.
+    log(EVENT_TYPES.error, [`[brief] assembly failed for ${user.id}:`, err?.message ?? String(err)]);
+    return false;
+  }
+  // null = no personal calendar linked; [] = nothing today (the self-gate). Both latch silently.
+  if (facts && facts.events.length > 0) deliverBrief(user, facts, decision, deps);
+  return true;
+}
+
 /** One scheduler pass over every household member. Exposed (with deps injected) for tests. */
 export async function runBriefTick(now: Date, deps: BriefTickDeps): Promise<void> {
   const today = localDateKey(now);
   let rooms: Record<string, RoomDigest> | undefined; // lazy — only resolved when someone needs it
   for (const user of deps.users()) {
     const decision = decideBrief(user, (rooms ??= deps.rooms()), now, deps.latch.get(user.id));
-    if (decision.action === "skip" || decision.action === "wait") continue;
-    if (decision.action === "defer") {
-      // §2 acceptance: log every defer with the activity snapshot; NO latch — re-evaluated
-      // next tick until they settle or the window closes.
-      log(EVENT_TYPES.info, [
-        `[brief] defer for ${user.id} @${decision.zone}`,
-        `activity=${decision.activity ?? "n/a"} dwellS=${decision.dwellS ?? "n/a"}`,
-      ]);
-      continue;
-    }
-    let facts;
-    try {
-      facts = await assembleBrief(user.id, today, deps.fetchers);
-    } catch (err: any) {
-      // calendar read failed — leave unlatched; the next tick retries.
-      log(EVENT_TYPES.error, [`[brief] assembly failed for ${user.id}:`, err?.message ?? String(err)]);
-      continue;
-    }
-    // null = no personal calendar linked; [] = nothing today (the self-gate). Both latch silently.
-    if (facts && facts.events.length > 0) {
-      const prefs = (user.prefs?.brief ?? {}) as BriefPrefs;
-      if (decision.action === "deliver") {
-        const depth = decision.shared ? "count" : prefs.depth === "count" ? "count" : "full";
-        // §2 acceptance: the deliver log carries the activity snapshot the gate saw.
-        log(EVENT_TYPES.info, [
-          `[brief] deliver for ${user.id} @${decision.zone}`,
-          `activity=${decision.activity ?? "n/a"} dwellS=${decision.dwellS ?? "n/a"} depth=${depth}`,
-        ]);
-        try {
-          deps.announce(buildBriefText(user.displayName, facts, depth), decision.zone);
-        } catch {
-          // A failing speaker must not wedge the tick; the latch below still applies (a brief
-          // that errored at the speaker is not worth re-firing into the same broken sink).
-        }
-      } else {
-        try {
-          deps.quietNote(user, buildBriefText(user.displayName, facts, "full"));
-        } catch {}
-      }
-    }
-    deps.latch.set(user.id, today);
+    if (await briefMember(user, decision, today, deps)) deps.latch.set(user.id, today);
   }
 }
 

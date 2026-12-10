@@ -120,10 +120,8 @@ export function updateWeatherData(): Promise<any> {
   });
 }
 
-function updateForecastData(result) {
-  const data = result.data;
-  const currentHour = new Date().getHours();
-
+/** Today's temperatures: the hourly series, whether it is rising, its peak and the day's averages. */
+function updateToday(data, currentHour: number): number[] {
   // hourly.temperature_2m is one value per hour. With forecast_days=7 the full arrays span the
   // whole week (168 entries); every derivation below is about TODAY, so slice to the first 24
   // (hour 0..23 of day 0 with timezone=auto) before computing max/avg/rising.
@@ -148,6 +146,33 @@ function updateForecastData(result) {
   // Open-Meteo has no single "average" field, so derive day averages from the hourly series.
   forecast.dayAvgTemp = temperatures.length ? round1(avg(temperatures)) : 0;
   forecast.humidityAvg = humidities.length ? Math.round(avg(humidities)) : 0;
+  return temperatures;
+}
+
+/** Week outlook — one row per day from the daily block (index 0 = today). `daily.time` is always
+ *  returned; the min/max/code arrays line up with it. Guarded per-index so a short/absent array
+ *  never throws. */
+function weekOutlook(data) {
+  const dates: string[] = (data.daily && data.daily.time) || [];
+  const minimums: number[] = (data.daily && data.daily.temperature_2m_min) || [];
+  const maximums: number[] = (data.daily && data.daily.temperature_2m_max) || [];
+  const codes: number[] = (data.daily && data.daily.weather_code) || [];
+  return dates.map((date, index) => {
+    const weatherCode = typeof codes[index] === 'number' ? codes[index] : null;
+    return {
+      date,
+      minTemp: minimums[index] != null ? Math.round(minimums[index]) : 0,
+      maxTemp: maximums[index] != null ? Math.round(maximums[index]) : 0,
+      weatherCode,
+      description: describeWeatherCode(weatherCode),
+    };
+  });
+}
+
+function updateForecastData(result) {
+  const data = result.data;
+  const currentHour = new Date().getHours();
+  const temperatures = updateToday(data, currentHour);
 
   forecast.minTemp = firstDaily(data, 'temperature_2m_min', 0);
   forecast.currentTemp = (data.current && data.current.temperature_2m) ?? temperatures[currentHour] ?? 0;
@@ -156,24 +181,7 @@ function updateForecastData(result) {
   const code = (data.current && data.current.weather_code) ?? firstDaily(data, 'weather_code', null);
   forecast.weatherCode = typeof code === 'number' ? code : null;
   forecast.description = describeWeatherCode(forecast.weatherCode);
-
-  // Week outlook — one row per day from the daily block (index 0 = today). `daily.time` is always
-  // returned; the min/max/code arrays line up with it. Guarded per-index so a short/absent array
-  // never throws.
-  const dTime: string[] = (data.daily && data.daily.time) || [];
-  const dMin: number[] = (data.daily && data.daily.temperature_2m_min) || [];
-  const dMax: number[] = (data.daily && data.daily.temperature_2m_max) || [];
-  const dCode: number[] = (data.daily && data.daily.weather_code) || [];
-  forecast.dailyForecast = dTime.map((date, index) => {
-    const wc = typeof dCode[index] === 'number' ? dCode[index] : null;
-    return {
-      date,
-      minTemp: dMin[index] != null ? Math.round(dMin[index]) : 0,
-      maxTemp: dMax[index] != null ? Math.round(dMax[index]) : 0,
-      weatherCode: wc,
-      description: describeWeatherCode(wc),
-    };
-  });
+  forecast.dailyForecast = weekOutlook(data);
 }
 
 function updateAstroData(result) {

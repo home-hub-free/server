@@ -95,17 +95,44 @@ export function planDelivery(timer: TimerRow, rooms: Record<string, RoomDigest>,
     : { action: "quiet-surface", reason: `${timer.for_person} not reachable after hold window` };
 }
 
+interface FireOptions { rooms?: Record<string, RoomDigest>; quietSurface?: QuietSurface; actuate?: Actuate; remind?: Remind; away?: (person: string) => boolean }
+
+/** A deferred command («apaga la luz en diez minutos») performs its device writes now, each one isolated. */
+function runActions(timer: TimerRow, actuate: Actuate): void {
+  for (const action of actionsOf(timer)) {
+    try {
+      actuate(action, timer);
+    } catch (error) {
+      log(EVENT_TYPES.error, [`Timer ${timer.id}: action on ${action.id} failed: ${(error as Error)?.message ?? error}`]);
+    }
+  }
+}
+
+/** What a due row says, if anything. LOCAL_AGENDA: an event with no explicit message speaks its deterministic
+ *  reminder line; an entry that changes devices and has no words of its own changes them in silence
+ *  («apaga el aire a las 11»). */
+function lineOf(timer: TimerRow, now: Date): string | null {
+  const silent = actionsOf(timer).length > 0;
+  return timer.message ?? (timer.kind === "event" && !silent ? eventAnnouncement(timer, now) : null);
+}
+
+/** Says a due row's line where its plan sends it. */
+function sayLine(line: string, timer: TimerRow, plan: DeliveryPlan, announce: Announce, opts: FireOptions): void {
+  try {
+    // A line for a person, in the room where they are, goes with the house's manners (attention first when
+    // the room is talking); a timer and a line for the whole house just speak.
+    if (plan.action === "announce" && timer.for_person && plan.zone && opts.remind) opts.remind(line, plan.zone, plan.person ?? timer.for_person);
+    else if (plan.action === "announce") announce(line, plan.zone);
+    else (opts.quietSurface ?? defaultQuietSurface)({ ...timer, message: line }); // undeliverable personal line → quiet surface, never broadcast
+  } catch {
+    // A failing speaker/surface must not wedge the tick or re-fire the timer.
+  }
+}
+
 /** Fire every due timer/reminder at `now`. General timers announce immediately; person-targeted reminders
  *  route to the target's current zone, hold while they're away, or quiet-surface once the window lapses.
  *  Held reminders stay pending (re-evaluated next tick); fired/quiet-surfaced ones are marked fired. */
-export function fireDue(
-  now: Date,
-  announce: Announce,
-  repo: TimersRepo = sharedRepo,
-  opts: { rooms?: Record<string, RoomDigest>; quietSurface?: QuietSurface; actuate?: Actuate; remind?: Remind; away?: (person: string) => boolean } = {},
-): TimerRow[] {
-  const quietSurface = opts.quietSurface ?? defaultQuietSurface;
-  const actuate = opts.actuate ?? defaultActuate;
+export function fireDue(now: Date, announce: Announce, repo: TimersRepo = sharedRepo, opts: FireOptions = {}): TimerRow[] {
   let rooms = opts.rooms; // resolved lazily — only person-targeted reminders need the world-model
   const getRooms = (): Record<string, RoomDigest> => (rooms ??= liveRooms(now.getTime()));
 
@@ -115,29 +142,9 @@ export function fireDue(
       ? planDelivery(timer, getRooms(), now, opts.away ?? awayNow)
       : { action: "announce", zone: timer.zone };
     if (plan.action === "hold") continue; // leave pending; the next tick re-checks reachability
-    // A deferred command («apaga la luz en diez minutos») performs its device writes now, each one isolated.
-    for (const action of actionsOf(timer)) {
-      try {
-        actuate(action, timer);
-      } catch (error) {
-        log(EVENT_TYPES.error, [`Timer ${timer.id}: action on ${action.id} failed: ${(error as Error)?.message ?? error}`]);
-      }
-    }
-    // LOCAL_AGENDA: an event with no explicit message speaks its deterministic reminder line; an entry that changes
-    // devices and has no words of its own changes them in silence («apaga el aire a las 11»).
-    const silent = actionsOf(timer).length > 0;
-    const line = timer.message ?? (timer.kind === "event" && !silent ? eventAnnouncement(timer, now) : null);
-    if (line) {
-      try {
-        // A line for a person, in the room where they are, goes with the house's manners (attention first when
-        // the room is talking); a timer and a line for the whole house just speak.
-        if (plan.action === "announce" && timer.for_person && plan.zone && opts.remind) opts.remind(line, plan.zone, plan.person ?? timer.for_person);
-        else if (plan.action === "announce") announce(line, plan.zone);
-        else quietSurface({ ...timer, message: line }); // undeliverable personal line → quiet surface, never broadcast
-      } catch {
-        // A failing speaker/surface must not wedge the tick or re-fire the timer.
-      }
-    }
+    runActions(timer, opts.actuate ?? defaultActuate);
+    const line = lineOf(timer, now);
+    if (line) sayLine(line, timer, plan, announce, opts);
     // A recurring row re-arms onto its next occurrence instead of retiring (LOCAL_AGENDA).
     const advanced = advanceRecurring(timer, now, repo);
     if (!advanced) repo.markFired(timer.id);

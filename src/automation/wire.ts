@@ -55,6 +55,44 @@ function fireTemporaryRules(nodeId: string, channel: string, value: boolean | nu
   }
 }
 
+/** A sensor channel changed: run the standing rules it triggers, then the temporary ones. */
+function runEffects(node: Node, channel: string, value: boolean | number): void {
+  // Satellite eco fast path: a presence/motion edge re-evaluates its zone's
+  // occupancy (immediate wake push / arm the empty-grace timer). Not an effect
+  // rule — it rides this hook because it fires on exactly the same sensor edges.
+  onPresenceEdge(node);
+
+  // Standing rules only — a temporary (`once`) rule is a person's deferred request, handled below.
+  const effects = EffectsDB.getAll().filter((effect) => !effect.once);
+
+  const actions = computeSetActions(
+    effects,
+    { nodeId: node.id, channel, value },
+    (id) => {
+      const target = nodes.find((candidate) => candidate.id === id);
+      return target ? { category: target.category, value: target.value, manual: target.manual } : undefined;
+    },
+    new Date(),
+  );
+
+  // One correlation id per trigger OCCURRENCE — every actuation this trigger drives
+  // carries the same id back to it, so memory/Discovery can reconstruct the exact
+  // chain (docs/PATTERN_LIFECYCLE.md §D6).
+  applyEffectActions(actions, { nodeId: node.id, channel, correlationId: randomUUID() });
+  fireTemporaryRules(node.id, channel, value);
+}
+
+/** Temporary rules lapse unfired after their expiry and are deleted a day after firing/lapsing. */
+function startTemporaryRuleSweep(): void {
+  setInterval(() => {
+    try {
+      EffectsDB.sweepOnce(new Date());
+    } catch (error) {
+      log(EVENT_TYPES.error, [`temporary-rule sweep failed: ${(error as Error)?.message ?? error}`]);
+    }
+  }, 60_000).unref();
+}
+
 /**
  * Wire the Node automation hook (docs/EFFECTS_DYNAMIC.md). On any sensor channel change,
  * load the dynamic effect rules live (`trigger + arms`), evaluate them against current
@@ -65,40 +103,8 @@ function fireTemporaryRules(nodeId: string, channel: string, value: boolean | nu
  * effects-routes). Called once at boot from index.ts.
  */
 export function wireAutomations(): void {
-  Node.automations = (node, channel, value) => {
-    // Satellite eco fast path: a presence/motion edge re-evaluates its zone's
-    // occupancy (immediate wake push / arm the empty-grace timer). Not an effect
-    // rule — it rides this hook because it fires on exactly the same sensor edges.
-    onPresenceEdge(node);
-
-    // Standing rules only — a temporary (`once`) rule is a person's deferred request, handled below.
-    const effects = EffectsDB.getAll().filter((effect) => !effect.once);
-
-    const actions = computeSetActions(
-      effects,
-      { nodeId: node.id, channel, value },
-      (id) => {
-        const target = nodes.find((candidate) => candidate.id === id);
-        return target ? { category: target.category, value: target.value, manual: target.manual } : undefined;
-      },
-      new Date(),
-    );
-
-    // One correlation id per trigger OCCURRENCE — every actuation this trigger drives
-    // carries the same id back to it, so memory/Discovery can reconstruct the exact
-    // chain (docs/PATTERN_LIFECYCLE.md §D6).
-    applyEffectActions(actions, { nodeId: node.id, channel, correlationId: randomUUID() });
-    fireTemporaryRules(node.id, channel, value);
-  };
-
-  // Temporary rules lapse unfired after their expiry and are deleted a day after firing/lapsing.
-  setInterval(() => {
-    try {
-      EffectsDB.sweepOnce(new Date());
-    } catch (error) {
-      log(EVENT_TYPES.error, [`temporary-rule sweep failed: ${(error as Error)?.message ?? error}`]);
-    }
-  }, 60_000).unref();
+  Node.automations = runEffects;
+  startTemporaryRuleSweep();
 
   // Coverage predicate (§4): true when an enabled rule's TRIGGER matches a sensor edge.
   // Node uses it to stamp the trigger `coveredByEffect:true` WITHOUT altering its true
