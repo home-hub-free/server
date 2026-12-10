@@ -1,4 +1,4 @@
-import { IngestionSource } from "../clients/ingestion";
+import { IngestionSource } from "../clients/ingestion.types";
 
 /**
  * Manual-lock policy for actuation writes. The reader reaches the hub through the same

@@ -1,7 +1,9 @@
 import mqtt, { MqttClient } from "mqtt";
 import { EVENT_TYPES, log } from "../logger";
 import { recordChange } from "../db/history.repo";
-import type { Channel, ChannelKind, ChannelRole, DeviceLike, SensorLike } from "./channels.types";
+import type { Channel, DeviceLike, SensorLike } from "./channels.types";
+import { shouldEmitChannel } from "./ingestion-threshold";
+import type { ChannelEvent, EventMeta, IngestionEvent, IngestionSource } from "./ingestion.types";
 import { deviceToChannels, sensorToChannels } from "./channels";
 
 /**
@@ -31,84 +33,6 @@ import { deviceToChannels, sensorToChannels } from "./channels";
  * device/sensor classes.
  */
 
-export type IngestionSource =
-  | "device" // an ESP device/sensor event (autonomous)
-  | "automation" // an effect/closed-loop rule firing (not a live device report)
-  | "dashboard" // user action via the UI
-  | "system" // hub-internal (boot restore, schedules)
-  | "voice"
-  | "llm";
-
-// DeviceLike / SensorLike are the duck-typed inputs shared with the channel
-// projection — imported from ./channels to keep a single definition.
-
-/**
- * Reaction-plane hints + audit links carried alongside the TRUE provenance
- * (`source`). The observation plane stores these but NEVER lets them override
- * `source` (see docs/PATTERN_LIFECYCLE.md §D2). Both fields are optional and
- * additive — existing consumers ignore them.
- */
-export interface EventMeta {
-  /** Set when an enabled effect's WHEN matches this trigger (static coverage,
-   * D3). The reaction plane drops the event; memory keeps it for mining. A
-   * covered motion trigger stays `source:"device"` — we do NOT relabel it. */
-  coveredByEffect?: boolean;
-  /** On an effect-driven actuation (`source:"automation"`): the trigger that
-   * caused it, so memory/Discovery can reconstruct the exact chain (D6). */
-  causedBy?: { nodeId: string; channel: string; correlationId: string };
-  /** Which household member drove a `source:"dashboard"` action — so the
-   * memory/LLM layer records *who* did a manual write, not just that the UI did.
-   * Additive alongside the unchanged `source` (downstream ignores unknown fields). */
-  actor?: { id: string; name: string };
-  /** WHO a camera/vision observation resolved to (docs/CAMERA_VISION_PLAN.md §5.1).
-   * Mirrors `actor`: additive + optional, so existing consumers ignore it. Stamped
-   * by the box-side vision-service (NOT the hub — the hub never sees frames) on the
-   * person/occupancy events it publishes; resolves to the SAME `users` roster as the
-   * voice envelope, differing only in `via:"face"`. `id` is a `users.id`, a
-   * `guest:<n>` handle, or null (unknown). The hub only owns the shared TYPE so any
-   * in-hub consumer (and the shared contract) understands the field. */
-  identity?: {
-    id: string | null;
-    name: string | null;
-    class: "household" | "guest" | "unknown";
-    via: "face";
-    confidence: number;
-  };
-}
-
-export interface IngestionEvent extends EventMeta {
-  deviceId: string;
-  zone: string;
-  ts: string;
-  value: any;
-  unit: string;
-  source: IngestionSource;
-  channel: "state" | "sensor" | "declare" | "camera_control";
-  /** The node's category ("light", "voice-satellite", …) — additive, device state
-   * blobs only. Lets downstream consumers make CATEGORY-level policy: a voice-satellite's state is telemetry
-   * about the assistant's own I/O (volume/mic/battery/eco), context like a
-   * camera, never a stimulus. Downstream consumers ignore unknown fields. */
-  deviceCategory?: string;
-}
-
-/**
- * The flat per-channel event (see docs/DATA_CONTRACTS.md). One node-state
- * change projects to one of these PER CHANNEL — atomic, typed, unit-tagged, and
- * self-describing, which is what the memory/LLM layer consumes. Published to
- * `homehub/<zone>/<nodeId>/<channel>` alongside the whole-value blob event.
- */
-export interface ChannelEvent extends EventMeta {
-  nodeId: string;
-  zone: string;
-  channel: string;
-  role: ChannelRole;
-  kind: ChannelKind;
-  value: boolean | number | string;
-  unit: string;
-  source: IngestionSource;
-  ts: string;
-}
-
 // Default OFF: the seam exists but emits nothing unless explicitly enabled.
 //
 // HUB_SIM backstop (docs/plans/DATA_INTEGRITY_FOUNDATION.md): a sim
@@ -124,46 +48,6 @@ export interface ChannelEvent extends EventMeta {
 // case. Prod never sets HUB_SIM, so this is a no-op there (see proof in the plan doc).
 const ENABLED = process.env.INGESTION_ENABLED === "true" && !process.env.HUB_SIM;
 const MQTT_URL = process.env.MQTT_URL || "mqtt://127.0.0.1:1883";
-
-// Per-channel thresholding (see docs/DATA_CONTRACTS.md). The gate is PER CHANNEL: a number channel emits
-// only when it moves by ≥ threshold since its last emit; boolean/enum channels
-// emit only on change. So the cooler stays visible (fan/water toggles,
-// meaningful temp swings) without the sub-0.5°C noise. Override the band via env.
-const NUMBER_THRESHOLD = Number(process.env.INGESTION_NUMBER_THRESHOLD ?? 0.5);
-
-// Last value emitted per `${nodeId}:${channel}` — the change/threshold baseline.
-const lastEmitted = new Map<string, boolean | number | string>();
-
-/** A number reading is worth emitting if it's the first seen or has moved by at
- * least `threshold` since the last emit. Pure — exported for testing. */
-export function crossesThreshold(
-  prev: number | undefined,
-  next: number,
-  threshold: number,
-): boolean {
-  return prev === undefined || Math.abs(next - prev) >= threshold;
-}
-
-/** Test seam: clear the threshold baselines so specs start from a clean slate. */
-export function __resetThresholds(): void {
-  lastEmitted.clear();
-}
-
-/** Decide whether a channel's current value clears its emit gate, and (when it
- * does) advance the baseline. Numbers use the threshold band; everything else
- * emits only on change. */
-function shouldEmitChannel(nodeId: string, ch: Channel): boolean {
-  const key = `${nodeId}:${ch.key}`;
-  const prev = lastEmitted.get(key);
-  if (ch.kind === "number") {
-    const prevNum = typeof prev === "number" ? prev : undefined;
-    if (!crossesThreshold(prevNum, ch.value as number, NUMBER_THRESHOLD)) return false;
-  } else if (prev === ch.value) {
-    return false;
-  }
-  lastEmitted.set(key, ch.value);
-  return true;
-}
 
 // Shared client + liveness flag. The client is created lazily the first time the
 // seam is used while enabled, so disabled deploys (and the Jest suite) never open

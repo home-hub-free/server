@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { Node } from "../classes/node.class";
-import type { EventMeta } from "../clients/ingestion";
+import type { EventMeta } from "../clients/ingestion.types";
 import { nodes } from "../handlers/node.handler";
 import { EffectsDB } from "../routes/effects-routes";
 import { onceFires, triggerCovers } from "./dynamic-evaluate";

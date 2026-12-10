@@ -3,7 +3,7 @@ import { Node } from "../classes/node.class";
 import { NodeCategory } from "../classes/node.types";
 import { nodes, findNode, buildClientNodeData, persistNode } from "../handlers/node.handler";
 import { io } from "../handlers/websockets.handler";
-import { EventMeta } from "../clients/ingestion";
+import { EventMeta } from "../clients/ingestion.types";
 import { log, EVENT_TYPES } from "../logger";
 import { decideWritePolicy } from "./device-write-policy";
 
@@ -39,6 +39,17 @@ export function dashboardActor(request: Request, source: WriteSource = "dashboar
   return source === "dashboard" && request.user
     ? { id: request.user.id, name: request.user.displayName }
     : undefined;
+}
+
+/** Answers a write with the node as it stands once the device took it or not, stored when it did. */
+function answerWrite(write: Promise<boolean>, node: Node, response: Response): void {
+  write
+    .then((success) => {
+      const clientData = buildClientNodeData(node);
+      if (success) persistNode(node);
+      response.send(clientData);
+    })
+    .catch(() => response.send(false));
 }
 
 // The dashboard or the reader controls a device. Requires a logged-in user so
@@ -77,14 +88,7 @@ export function updateDevice(request: Request, response: Response) {
     channelKey != null
       ? node.setChannel(channelKey, request.body.value, source, latch, undefined, actor)
       : node.manualTrigger(request.body.value, source, actor, latch);
-
-  write
-    .then((success) => {
-      const clientData = buildClientNodeData(node);
-      if (success) persistNode(node);
-      response.send(clientData);
-    })
-    .catch(() => response.send(false));
+  answerWrite(write, node, response);
 }
 
 /** The switchable devices a group write reaches: every one, or those of a zone and/or a category. */

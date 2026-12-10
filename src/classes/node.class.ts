@@ -1,4 +1,4 @@
-import type { EventMeta, IngestionSource } from "../clients/ingestion";
+import type { EventMeta, IngestionSource } from "../clients/ingestion.types";
 import type { ChannelSpec } from "../clients/channels.types";
 import { channelSchema } from "../clients/channel-schema";
 import { channelValue, isObjectBlobCategory, reconcileValueWrite, toBoolean, withChannelValue } from "../clients/channels";

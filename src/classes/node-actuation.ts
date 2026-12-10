@@ -5,7 +5,8 @@
 import axios from "axios";
 import { EVENT_TYPES, log } from "../logger";
 import { io } from "../handlers/websockets.handler";
-import { emitDeviceState, EventMeta, IngestionSource } from "../clients/ingestion";
+import { emitDeviceState } from "../clients/ingestion";
+import { EventMeta, IngestionSource } from "../clients/ingestion.types";
 import { buildSetRequests } from "../clients/channel-set";
 import { isObjectBlobValue } from "../clients/channels";
 import { scheduleVolumeAnnounce } from "../automation/volume-announce";

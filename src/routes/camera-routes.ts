@@ -16,7 +16,8 @@
 import { Express, Request, Response } from "express";
 import axios, { Method } from "axios";
 import { requireAuth } from "../auth/middleware";
-import { emitCameraControl, EventMeta, IngestionSource } from "../clients/ingestion";
+import { emitCameraControl } from "../clients/ingestion";
+import { EventMeta, IngestionSource } from "../clients/ingestion.types";
 
 const VISION_URL = process.env.VISION_URL || "http://127.0.0.1:8130";
 const TIMEOUT = 8000; // above the vision-side ONVIF timeout so its 503s arrive as 503s

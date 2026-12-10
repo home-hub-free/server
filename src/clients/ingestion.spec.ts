@@ -1,11 +1,5 @@
-import {
-  emitDeviceState,
-  emitSensorEvent,
-  emitDeviceDeclare,
-  initIngestion,
-  closeIngestion,
-  crossesThreshold,
-} from "./ingestion";
+import { emitDeviceState, emitSensorEvent, emitDeviceDeclare, initIngestion, closeIngestion } from "./ingestion";
+import { crossesThreshold } from "./ingestion-threshold";
 
 // Transport is deferred: with INGESTION_ENABLED unset, every emit must be a safe
 // no-op that never throws — the control plane must not depend on the brain.

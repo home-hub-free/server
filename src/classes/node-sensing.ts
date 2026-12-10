@@ -3,7 +3,8 @@
  * update of every other one. Each change goes to the dashboard, the ingestion seam and the automations.
  */
 import { io } from "../handlers/websockets.handler";
-import { emitSensorEvent, EventMeta, IngestionSource } from "../clients/ingestion";
+import { emitSensorEvent } from "../clients/ingestion";
+import { EventMeta, IngestionSource } from "../clients/ingestion.types";
 import { withChannelValue } from "../clients/channels";
 import type { ChannelSpec } from "../clients/channels.types";
 import { TIME_TO_INACTIVE } from "./node.types";

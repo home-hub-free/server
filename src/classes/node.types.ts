@@ -1,5 +1,5 @@
 /** The shapes and the category tables of a `Node` (see node.class.ts). */
-import type { EventMeta } from "../clients/ingestion";
+import type { EventMeta } from "../clients/ingestion.types";
 
 /** A sensor node's self-heating calibration state, as the device reports it
  * (devices/sensor-node/src/thermal.cpp reportFields). */
