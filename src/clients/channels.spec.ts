@@ -1,4 +1,5 @@
-import { buildSetRequests, channelValue, deviceToChannels, encodeNoiseLayers, reconcileValueWrite, sensorToChannels, withChannelValue } from "./channels";
+import { channelValue, deviceToChannels, reconcileValueWrite, sensorToChannels, withChannelValue } from "./channels";
+import { buildSetRequests, encodeNoiseLayers } from "./channel-set";
 
 describe("channel projection (Stage 1 data-contract redesign)", () => {
   describe("deviceToChannels", () => {
@@ -352,7 +353,8 @@ describe("channel projection (Stage 1 data-contract redesign)", () => {
 // has NO category for must ride the same codec as the cooler, keyed by its own
 // self-declared channels or, failing that, by the shape of its value.
 // ---------------------------------------------------------------------------
-import { channelValue as cv2, withChannelValue as wcv2, reconcileValueWrite as rvw2, buildSetRequests as bsr2, encodeBlobParams } from "./channels";
+import { channelValue as cv2, withChannelValue as wcv2, reconcileValueWrite as rvw2 } from "./channels";
+import { buildSetRequests as bsr2, encodeBlobParams } from "./channel-set";
 
 describe("generic (unknown-category) devices", () => {
   const declared = [

@@ -3,16 +3,14 @@ import { EVENT_TYPES, log } from "../logger";
 import { dailyEvents } from "../handlers/daily-events.handler";
 import { io } from "../handlers/websockets.handler";
 import { emitDeviceState, emitSensorEvent, EventMeta, IngestionSource } from "../clients/ingestion";
+import type { ChannelSpec } from "../clients/channels.types";
+import { channelSchema } from "../clients/channel-schema";
+import { buildSetRequests, encodeBlobParams, encodeNoiseLayers } from "../clients/channel-set";
 import {
-  ChannelSpec,
-  buildSetRequests,
-  channelSchema,
   channelValue,
-  encodeNoiseLayers,
   isObjectBlobCategory,
   isObjectBlobValue,
   isPlainObject,
-  encodeBlobParams,
   reconcileValueWrite,
   toBoolean,
   withChannelValue,

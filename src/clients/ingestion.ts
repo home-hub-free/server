@@ -1,15 +1,8 @@
 import mqtt, { MqttClient } from "mqtt";
 import { EVENT_TYPES, log } from "../logger";
 import { recordChange } from "../db/history.repo";
-import {
-  Channel,
-  ChannelKind,
-  ChannelRole,
-  DeviceLike,
-  SensorLike,
-  deviceToChannels,
-  sensorToChannels,
-} from "./channels";
+import type { Channel, ChannelKind, ChannelRole, DeviceLike, SensorLike } from "./channels.types";
+import { deviceToChannels, sensorToChannels } from "./channels";
 
 /**
  * Ingestion seam — the hub's producer-side feed into the memory/LLM layer.

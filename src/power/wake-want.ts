@@ -15,7 +15,8 @@
  * Any rule and any device, not cooling alone: "on" is the target channel's own value.
  */
 import type { Effect } from "../automation/effect.model";
-import { channelValue, type ChannelSpec } from "../clients/channels";
+import { channelValue } from "../clients/channels";
+import type { ChannelSpec } from "../clients/channels.types";
 
 export const WAKE_WANT_S = { running: 120, wired: 600, free: 1800 } as const;
 export type WakeWhy = keyof typeof WAKE_WANT_S;
