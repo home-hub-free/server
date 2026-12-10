@@ -26,11 +26,11 @@ import { earliestTimeTrigger, MinutesResolver } from "./time-scheduler";
 /** Minutes-of-day for a solar ref, read from the daily-events handler's resolved times. */
 function solarMinutes(ref: TimeRef): number | undefined {
   const slot = (dailyEvents as Record<string, { time?: unknown }>)[ref];
-  const t = slot?.time;
-  if (t instanceof Date) return t.getHours() * 60 + t.getMinutes();
-  if (typeof t === "number" && Number.isFinite(t)) {
-    const d = new Date(t);
-    return d.getHours() * 60 + d.getMinutes();
+  const time = slot?.time;
+  if (time instanceof Date) return time.getHours() * 60 + time.getMinutes();
+  if (typeof time === "number" && Number.isFinite(time)) {
+    const date = new Date(time);
+    return date.getHours() * 60 + date.getMinutes();
   }
   return undefined;
 }
@@ -75,7 +75,7 @@ export function fireTimeBoundary(at: TimeRef, now: Date = new Date()): void {
     EffectsDB.getAll(),
     at,
     (id) => {
-      const target = nodes.find((n) => n.id === id);
+      const target = nodes.find((node) => node.id === id);
       return target ? { category: target.category, value: target.value, manual: target.manual } : undefined;
     },
     now,

@@ -43,7 +43,7 @@ export function recordVoice(body: any, now = Date.now()): HeardPerson | null {
 export function voiceByZone(now = Date.now()): Record<string, HeardPerson[]> {
   const out: Record<string, HeardPerson[]> = {};
   for (const [zone, people] of byZone) {
-    for (const [key, p] of people) if (now - p.heardAt > TTL_MS) people.delete(key);
+    for (const [key, person] of people) if (now - person.heardAt > TTL_MS) people.delete(key);
     if (!people.size) {
       byZone.delete(zone);
       continue;

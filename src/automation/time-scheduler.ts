@@ -19,10 +19,10 @@ export type MinutesResolver = (ref: TimeRef, now: Date) => number | undefined;
 export function nextOccurrence(at: TimeRef, now: Date, resolve: MinutesResolver): Date | null {
   const mins = resolve(at, now);
   if (mins === undefined) return null;
-  const d = new Date(now);
-  d.setHours(Math.floor(mins / 60), mins % 60, 0, 0);
-  if (d.getTime() <= now.getTime()) d.setDate(d.getDate() + 1);
-  return d;
+  const date = new Date(now);
+  date.setHours(Math.floor(mins / 60), mins % 60, 0, 0);
+  if (date.getTime() <= now.getTime()) date.setDate(date.getDate() + 1);
+  return date;
 }
 
 /** The earliest next occurrence across all enabled time-triggered effects. */
@@ -32,10 +32,10 @@ export function earliestTimeTrigger(
   resolve: MinutesResolver,
 ): { at: TimeRef; when: Date } | null {
   let best: { at: TimeRef; when: Date } | null = null;
-  for (const e of effects) {
-    if (e.enabled === false || e.trigger.source !== "time") continue;
-    const when = nextOccurrence(e.trigger.at, now, resolve);
-    if (when && (!best || when.getTime() < best.when.getTime())) best = { at: e.trigger.at, when };
+  for (const effect of effects) {
+    if (effect.enabled === false || effect.trigger.source !== "time") continue;
+    const when = nextOccurrence(effect.trigger.at, now, resolve);
+    if (when && (!best || when.getTime() < best.when.getTime())) best = { at: effect.trigger.at, when };
   }
   return best;
 }

@@ -56,37 +56,37 @@ export interface BriefFetchers {
 export async function assembleBrief(
   ownerId: string,
   dateISO: string,
-  f: BriefFetchers,
+  fetchers: BriefFetchers,
 ): Promise<BriefFacts | null> {
-  const sources = await f.calendarSources(ownerId);
-  if (!sources.some((s) => s?.kind === "personal")) return null;
-  const events = await f.calendarEvents(ownerId, dateISO);
+  const sources = await fetchers.calendarSources(ownerId);
+  if (!sources.some((source) => source?.kind === "personal")) return null;
+  const events = await fetchers.calendarEvents(ownerId, dateISO);
   // merge chronologically
   // so the spoken brief follows the day. ISO strings compare lexicographically.
-  events.sort((a, b) => (a.start || "").localeCompare(b.start || ""));
-  const weather = await f.weather().catch(() => null);
+  events.sort((first, second) => (first.start || "").localeCompare(second.start || ""));
+  const weather = await fetchers.weather().catch(() => null);
   return { events, weather };
 }
 
 /** "9:00" from an ISO start (local clock — the box and the calendar share a TZ, MX has no DST). */
 function fmtTime(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  return `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return `${date.getHours()}:${String(date.getMinutes()).padStart(2, "0")}`;
 }
 
 /** One spoken clause per event. A busy-block (title "Busy") reads as an "ocupado" time range — WHEN without WHAT, mirroring the
  *  busy-only stance. */
-function eventClause(e: BriefEvent): string {
-  const busy = e.title.trim().toLowerCase() === "busy";
+function eventClause(event: BriefEvent): string {
+  const busy = event.title.trim().toLowerCase() === "busy";
   if (busy) {
-    const from = fmtTime(e.start);
-    const to = e.end ? fmtTime(e.end) : "";
+    const from = fmtTime(event.start);
+    const to = event.end ? fmtTime(event.end) : "";
     return to ? `ocupado de ${from} a ${to}` : `ocupado a las ${from}`;
   }
-  if (e.all_day) return `${e.title}, todo el día`;
-  const t = fmtTime(e.start);
-  return t ? `a las ${t}, ${e.title}` : e.title;
+  if (event.all_day) return `${event.title}, todo el día`;
+  const time = fmtTime(event.start);
+  return time ? `a las ${time}, ${event.title}` : event.title;
 }
 
 /** Join clauses Spanish-style: "a; b; y c". */
@@ -108,18 +108,18 @@ export function buildBriefText(
   facts: BriefFacts,
   depth: "full" | "count",
 ): string {
-  const n = facts.events.length;
-  const count = n === 1 ? "una cosa" : `${n} cosas`;
+  const eventCount = facts.events.length;
+  const count = eventCount === 1 ? "una cosa" : `${eventCount} cosas`;
   let agenda: string;
   if (depth === "count") {
     agenda = `Tienes ${count} en tu agenda hoy.`;
   } else {
     agenda = `Hoy tienes ${count} en tu agenda: ${joinClauses(facts.events.map(eventClause))}.`;
   }
-  const w = facts.weather;
+  const today = facts.weather;
   const weather =
-    w && w.description
-      ? ` El clima: ${w.description}, máxima de ${w.max}° y mínima de ${w.min}°.`
+    today && today.description
+      ? ` El clima: ${today.description}, máxima de ${today.max}° y mínima de ${today.min}°.`
       : "";
   return `Buenos días, ${displayName}. ${agenda}${weather}`;
 }
@@ -143,12 +143,12 @@ export const defaultFetchers: BriefFetchers = {
     if (!from) return [];
     const to = new Date(from);
     to.setHours(23, 59, 59, 999);
-    return readAgenda(from, to, ownerId).map((o: any) => ({
-      title: o.title,
-      start: o.start,
-      ...(o.end ? { end: o.end } : {}),
-      ...(o.all_day ? { all_day: true } : {}),
-      calendar: o.calendar,
+    return readAgenda(from, to, ownerId).map((occurrence: any) => ({
+      title: occurrence.title,
+      start: occurrence.start,
+      ...(occurrence.end ? { end: occurrence.end } : {}),
+      ...(occurrence.all_day ? { all_day: true } : {}),
+      calendar: occurrence.calendar,
     }));
   },
   async weather() {

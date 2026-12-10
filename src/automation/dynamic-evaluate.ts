@@ -44,19 +44,19 @@ export function compareOp(value: boolean | number, op: Op, target: boolean | num
 }
 
 /** Minutes-since-midnight for a Date (local time — matches how "HH:MM" refs are meant). */
-function minutesOfDay(d: Date): number {
-  return d.getHours() * 60 + d.getMinutes();
+function minutesOfDay(date: Date): number {
+  return date.getHours() * 60 + date.getMinutes();
 }
 
 /** Default TimeRef resolver: parses "HH:MM". Solar events ("sunrise"/"sunset") return
  * undefined here and must be supplied by an injected resolver (dailyEvents-backed). */
 export function defaultTimeResolver(ref: TimeRef): number | undefined {
-  const m = /^(\d{1,2}):(\d{2})$/.exec(ref.trim());
-  if (!m) return undefined;
-  const h = Number(m[1]);
-  const min = Number(m[2]);
-  if (h > 23 || min > 59) return undefined;
-  return h * 60 + min;
+  const match = /^(\d{1,2}):(\d{2})$/.exec(ref.trim());
+  if (!match) return undefined;
+  const hour = Number(match[1]);
+  const min = Number(match[2]);
+  if (hour > 23 || min > 59) return undefined;
+  return hour * 60 + min;
 }
 
 /** Does the master trigger match the event that woke evaluation? */
@@ -74,32 +74,32 @@ export function triggerMatches(trigger: Trigger, event: TriggerEvent): boolean {
 /** Does a single condition hold right now? Resolves live state via `readState`,
  * clock-based guards via `now` (+ the time resolver for refs). */
 export function conditionHolds(
-  c: Condition,
+  condition: Condition,
   readState: ChannelReader,
   now: Date,
   resolveTime: TimeResolver,
 ): boolean {
-  switch (c.kind) {
+  switch (condition.kind) {
     case "dow":
-      return c.days.includes(now.getDay());
+      return condition.days.includes(now.getDay());
 
     case "time": {
       const cur = minutesOfDay(now);
-      const from = resolveTime(c.from, now);
+      const from = resolveTime(condition.from, now);
       if (from === undefined) return false;
-      if (c.op === "before") return cur < from;
-      if (c.op === "after") return cur >= from;
+      if (condition.op === "before") return cur < from;
+      if (condition.op === "after") return cur >= from;
       // between: from..to, supporting a window that wraps past midnight (e.g. 22:00–06:00).
-      const to = c.to === undefined ? undefined : resolveTime(c.to, now);
+      const to = condition.to === undefined ? undefined : resolveTime(condition.to, now);
       if (to === undefined) return false;
       return from <= to ? cur >= from && cur < to : cur >= from || cur < to;
     }
 
     case "sensor":
     case "state": {
-      const live = readState(c.nodeId, c.channel);
+      const live = readState(condition.nodeId, condition.channel);
       if (live === undefined) return false;
-      return compareOp(live, c.op, c.value);
+      return compareOp(live, condition.op, condition.value);
     }
 
     default:
@@ -109,7 +109,7 @@ export function conditionHolds(
 
 /** Does an arm apply? All its conditions must hold (AND); an empty `when` always holds. */
 function armHolds(arm: Arm, readState: ChannelReader, now: Date, resolveTime: TimeResolver): boolean {
-  return arm.when.every((c) => conditionHolds(c, readState, now, resolveTime));
+  return arm.when.every((condition) => conditionHolds(condition, readState, now, resolveTime));
 }
 
 /**
@@ -188,5 +188,5 @@ export function onceFires(
  * keeps dropping crystallized chains while the observation plane records the honest event.
  */
 export function triggerCovers(effects: Effect[], event: TriggerEvent): boolean {
-  return effects.some((e) => e.enabled !== false && triggerMatches(e.trigger, event));
+  return effects.some((effect) => effect.enabled !== false && triggerMatches(effect.trigger, event));
 }

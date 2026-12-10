@@ -74,33 +74,33 @@ const byZone = new Map<string, { digest: VisionDigest; expiresAt: number }>();
 
 const CLASSES = new Set(["household", "guest", "unknown"]);
 
-const clamp01 = (n: unknown): number =>
-  typeof n === "number" && Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0;
+const clamp01 = (value: unknown): number =>
+  typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
 
 /** Normalize one untrusted person entry. The producer sends identity meta keyed `class` (the established
  *  identity-meta key); we expose it as `cls` (TS-friendly) on /state. Accepts either. */
 const POSTURES = new Set(["standing", "sitting", "lying", "bent"]);
 
-function normalizePerson(p: any): RoomPerson {
-  const rawCls = typeof p?.cls === "string" ? p.cls : typeof p?.class === "string" ? p.class : "unknown";
+function normalizePerson(person: any): RoomPerson {
+  const rawCls = typeof person?.cls === "string" ? person.cls : typeof person?.class === "string" ? person.class : "unknown";
   const cls = (CLASSES.has(rawCls) ? rawCls : "unknown") as RoomPerson["cls"];
   const out: RoomPerson = {
-    id: typeof p?.id === "string" ? p.id : null,
-    name: typeof p?.name === "string" ? p.name : null,
+    id: typeof person?.id === "string" ? person.id : null,
+    name: typeof person?.name === "string" ? person.name : null,
     cls,
-    confidence: clamp01(p?.confidence),
+    confidence: clamp01(person?.confidence),
   };
   // T0/T1 activity fields (additive; wire keys are snake_case from the producer).
-  const dwell = p?.dwell_s ?? p?.dwellS;
+  const dwell = person?.dwell_s ?? person?.dwellS;
   if (typeof dwell === "number" && Number.isFinite(dwell) && dwell >= 0) {
     out.dwellS = dwell;
-    out.moving = p?.moving === true;
+    out.moving = person?.moving === true;
   }
-  if (typeof p?.posture === "string" && POSTURES.has(p.posture)) out.posture = p.posture;
+  if (typeof person?.posture === "string" && POSTURES.has(person.posture)) out.posture = person.posture;
   // SMART_FACE_ID (additive; wire key `pending_left` snake_case, `assumed` single-word,
   // camelCase tolerated the same way dwell_s ?? dwellS is). Only carried when truthy.
-  if (p?.assumed === true) out.assumed = true;
-  if (p?.pending_left === true || p?.pendingLeft === true) out.pendingLeft = true;
+  if (person?.assumed === true) out.assumed = true;
+  if (person?.pending_left === true || person?.pendingLeft === true) out.pendingLeft = true;
   return out;
 }
 
@@ -113,18 +113,18 @@ const ACTIVITY_RE = /^(passing|lingering|settled)(\+(standing|sitting|lying|bent
 // length-capped (this is prompt-bound text; a malformed push must not smuggle markup).
 const HINT_RE = /^[a-z0-9 ,'-]{1,80}$/i;
 
-export function recordVision(p: VisionPing, now = Date.now()): VisionDigest | null {
-  const zone = typeof p.zone === "string" ? p.zone.trim() : "";
+export function recordVision(ping: VisionPing, now = Date.now()): VisionDigest | null {
+  const zone = typeof ping.zone === "string" ? ping.zone.trim() : "";
   if (!zone) return null;
-  const people = Array.isArray(p.people) ? p.people.map(normalizePerson) : [];
-  const occupied = typeof p.occupied === "boolean" ? p.occupied : people.length > 0;
+  const people = Array.isArray(ping.people) ? ping.people.map(normalizePerson) : [];
+  const occupied = typeof ping.occupied === "boolean" ? ping.occupied : people.length > 0;
   const activity =
-    typeof p.activity === "string" && ACTIVITY_RE.test(p.activity.trim()) ? p.activity.trim() : undefined;
+    typeof ping.activity === "string" && ACTIVITY_RE.test(ping.activity.trim()) ? ping.activity.trim() : undefined;
   const hint =
-    typeof p.activity_hint === "string" && HINT_RE.test(p.activity_hint.trim())
-      ? p.activity_hint.trim()
+    typeof ping.activity_hint === "string" && HINT_RE.test(ping.activity_hint.trim())
+      ? ping.activity_hint.trim()
       : undefined;
-  const hintConf = p.activity_hint_conf === "medium" ? "medium" : "low";
+  const hintConf = ping.activity_hint_conf === "medium" ? "medium" : "low";
   const digest: VisionDigest = {
     zone,
     people,
@@ -141,12 +141,12 @@ export function recordVision(p: VisionPing, now = Date.now()): VisionDigest | nu
 /** The live per-zone vision map with stale zones pruned — what room-digest.ts fuses. */
 export function visionByZone(now = Date.now()): Record<string, VisionDigest> {
   const out: Record<string, VisionDigest> = {};
-  for (const [zone, e] of byZone) {
-    if (e.expiresAt <= now) {
+  for (const [zone, entry] of byZone) {
+    if (entry.expiresAt <= now) {
       byZone.delete(zone);
       continue;
     }
-    out[zone] = e.digest;
+    out[zone] = entry.digest;
   }
   return out;
 }

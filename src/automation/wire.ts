@@ -22,7 +22,7 @@ export function applyEffectActions(
   causedBy: NonNullable<EventMeta["causedBy"]>,
 ): void {
   actions.forEach((action) => {
-    const target = nodes.find((n) => n.id === action.nodeId);
+    const target = nodes.find((node) => node.id === action.nodeId);
     if (target) target.setChannel(action.channel, action.value, "automation", false, causedBy);
   });
 }
@@ -36,8 +36,8 @@ export function applyEffectActions(
 function fireTemporaryRules(nodeId: string, channel: string, value: boolean | number): void {
   const now = new Date();
   const read = (id: string, ch: string) => {
-    const n = nodes.find((x) => x.id === id);
-    return n ? channelValue(n.category, ch, n.value) : undefined;
+    const found = nodes.find((node) => node.id === id);
+    return found ? channelValue(found.category, ch, found.value) : undefined;
   };
   for (const rule of EffectsDB.summaries()) {
     if (!rule.once) continue;
@@ -47,8 +47,8 @@ function fireTemporaryRules(nodeId: string, channel: string, value: boolean | nu
     if (action) {
       try {
         defaultActuate({ id: action.nodeId, value: action.value, channel: action.channel }, { id: `rule-${rule.id}` });
-      } catch (e) {
-        log(EVENT_TYPES.error, [`Temporary rule ${rule.id}: action on ${action.nodeId} failed: ${(e as Error)?.message ?? e}`]);
+      } catch (error) {
+        log(EVENT_TYPES.error, [`Temporary rule ${rule.id}: action on ${action.nodeId} failed: ${(error as Error)?.message ?? error}`]);
       }
     }
     log(EVENT_TYPES.info, [`Temporary rule ${rule.id} fired on ${nodeId}.${channel}=${value}${action ? "" : " (already at value)"}`]);
@@ -72,13 +72,13 @@ export function wireAutomations(): void {
     onPresenceEdge(node);
 
     // Standing rules only — a temporary (`once`) rule is a person's deferred request, handled below.
-    const effects = EffectsDB.getAll().filter((e) => !e.once);
+    const effects = EffectsDB.getAll().filter((effect) => !effect.once);
 
     const actions = computeSetActions(
       effects,
       { nodeId: node.id, channel, value },
       (id) => {
-        const target = nodes.find((n) => n.id === id);
+        const target = nodes.find((candidate) => candidate.id === id);
         return target ? { category: target.category, value: target.value, manual: target.manual } : undefined;
       },
       new Date(),
@@ -95,8 +95,8 @@ export function wireAutomations(): void {
   setInterval(() => {
     try {
       EffectsDB.sweepOnce(new Date());
-    } catch (e) {
-      log(EVENT_TYPES.error, [`temporary-rule sweep failed: ${(e as Error)?.message ?? e}`]);
+    } catch (error) {
+      log(EVENT_TYPES.error, [`temporary-rule sweep failed: ${(error as Error)?.message ?? error}`]);
     }
   }, 60_000).unref();
 

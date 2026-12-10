@@ -40,7 +40,7 @@ const emptyTimers = new Map<string, NodeJS.Timeout>();
 const lastPushed = new Map<string, boolean>();
 
 const satellitesInZone = (zone: string) =>
-  deviceNodes().filter((n) => n.category === "voice-satellite" && n.zone === zone && n.ip);
+  deviceNodes().filter((node) => node.category === "voice-satellite" && node.zone === zone && node.ip);
 
 function pushZone(zone: string, occupied: boolean): void {
   lastPushed.set(zone, occupied);
@@ -132,7 +132,7 @@ export function startPresencePower(): void {
 
 /** Test hook: clear module state between specs. */
 export function _resetPresencePower(): void {
-  for (const t of emptyTimers.values()) clearTimeout(t);
+  for (const timer of emptyTimers.values()) clearTimeout(timer);
   emptyTimers.clear();
   emptySince.clear();
   lastPushed.clear();

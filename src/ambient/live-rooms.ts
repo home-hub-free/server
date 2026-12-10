@@ -13,14 +13,14 @@ import { roomDigest, RoomDigest } from "./room-digest";
 /** Per-zone presence from the PIR/motion sensors (occupied when ANY of a zone's presence/motion sensors
  *  reads true). Unzoned sensors group under "(unzoned)". Used by GET /presence and the fusion below. */
 export function presenceByZone(): Map<string, { zone: string; occupied: boolean; sensors: any[] }> {
-  const presence = sensorNodes().filter((s) => s.category === "presence" || s.category === "motion");
+  const presence = sensorNodes().filter((sensor) => sensor.category === "presence" || sensor.category === "motion");
   const byZone = new Map<string, { zone: string; occupied: boolean; sensors: any[] }>();
-  for (const s of presence) {
-    const zone = s.zone || "(unzoned)";
-    const active = s.value === true;
+  for (const sensor of presence) {
+    const zone = sensor.zone || "(unzoned)";
+    const active = sensor.value === true;
     const entry = byZone.get(zone) ?? { zone, occupied: false, sensors: [] };
     entry.occupied = entry.occupied || active;
-    entry.sensors.push({ id: s.id, name: s.name, category: s.category, active });
+    entry.sensors.push({ id: sensor.id, name: sensor.name, category: sensor.category, active });
     byZone.set(zone, entry);
   }
   return byZone;
@@ -30,9 +30,9 @@ export function presenceByZone(): Map<string, { zone: string; occupied: boolean;
  *  and an "(unzoned): occupied" room is meaningless to a consumer). */
 export function pirOccupiedByZone(): Record<string, boolean> {
   const out: Record<string, boolean> = {};
-  for (const z of presenceByZone().values()) {
-    if (z.zone === "(unzoned)") continue;
-    out[z.zone] = z.occupied;
+  for (const zone of presenceByZone().values()) {
+    if (zone.zone === "(unzoned)") continue;
+    out[zone.zone] = zone.occupied;
   }
   return out;
 }

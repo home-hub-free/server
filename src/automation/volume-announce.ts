@@ -51,6 +51,6 @@ export function scheduleVolumeAnnounce(
 
 /** Test hook: clear every pending debounce timer between specs. */
 export function _reset(): void {
-  for (const t of pending.values()) clearTimeout(t);
+  for (const timer of pending.values()) clearTimeout(timer);
   pending.clear();
 }

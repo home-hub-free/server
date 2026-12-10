@@ -30,7 +30,7 @@ export interface SpeakGainResult {
   basis: SpeakGainBasis;
 }
 
-const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
 /** speakGain(zone, now) — the per-zone reply-volume multiplier. `now` is epoch ms (matches
  *  ambient.store's convention) so tests can pin the clock instead of racing Date.now(). */

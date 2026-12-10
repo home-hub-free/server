@@ -85,5 +85,5 @@ function dropManualLocked(
   actions: SetAction[],
   getNode: (nodeId: string) => NodeView | undefined,
 ): SetAction[] {
-  return actions.filter((a) => getNode(a.nodeId)?.manual !== true);
+  return actions.filter((action) => getNode(action.nodeId)?.manual !== true);
 }

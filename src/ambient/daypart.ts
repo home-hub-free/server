@@ -7,11 +7,11 @@
  */
 export type DayPart = "morning" | "afternoon" | "evening" | "night";
 
-export function dayPart(d: Date): DayPart {
-  const h = d.getHours();
-  if (h < 6) return "night";
-  if (h < 12) return "morning";
-  if (h < 18) return "afternoon";
-  if (h < 22) return "evening";
+export function dayPart(date: Date): DayPart {
+  const hour = date.getHours();
+  if (hour < 6) return "night";
+  if (hour < 12) return "morning";
+  if (hour < 18) return "afternoon";
+  if (hour < 22) return "evening";
   return "night";
 }

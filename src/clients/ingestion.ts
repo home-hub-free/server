@@ -241,8 +241,8 @@ export function closeIngestion(): void {
  */
 function publish(event: IngestionEvent): void {
   if (!ENABLED) return;
-  const c = ensureClient();
-  if (!c || !connected) return; // broker not up yet — drop, don't buffer
+  const broker = ensureClient();
+  if (!broker || !connected) return; // broker not up yet — drop, don't buffer
 
   const topic = `homehub/${event.zone || "_"}/${event.deviceId}/${event.channel}`;
   const payload = JSON.stringify({
@@ -267,7 +267,7 @@ function publish(event: IngestionEvent): void {
     // forward-compat only (no-op unless an in-hub path ever carries identity).
     ...(event.identity ? { identity: event.identity } : {}),
   });
-  c.publish(topic, payload, { qos: 0 }, (err) => {
+  broker.publish(topic, payload, { qos: 0 }, (err) => {
     if (err) log(EVENT_TYPES.error, [`ingestion: publish to ${topic} failed: ${err.message}`]);
   });
 }
@@ -286,12 +286,12 @@ function emit(event: IngestionEvent): void {
  */
 function publishChannel(event: ChannelEvent): void {
   if (!ENABLED) return;
-  const c = ensureClient();
-  if (!c || !connected) return;
+  const broker = ensureClient();
+  if (!broker || !connected) return;
 
   const topic = `homehub/${event.zone || "_"}/${event.nodeId}/${event.channel}`;
   const payload = JSON.stringify(event);
-  c.publish(topic, payload, { qos: 0 }, (err) => {
+  broker.publish(topic, payload, { qos: 0 }, (err) => {
     if (err) log(EVENT_TYPES.error, [`ingestion: publish to ${topic} failed: ${err.message}`]);
   });
 }

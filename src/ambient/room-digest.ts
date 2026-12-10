@@ -25,7 +25,7 @@ import type { HeardPerson } from "./voice.store";
 
 /** A voice this recent places its person even where the cameras name everybody else in the room. */
 const VOICE_FRESH_S = 20;
-const same = (a?: string | null, b?: string | null) => !!a && !!b && String(a).toLowerCase() === String(b).toLowerCase();
+const same = (first?: string | null, second?: string | null) => !!first && !!second && String(first).toLowerCase() === String(second).toLowerCase();
 
 /** One fused per-zone room — the "who's around" shape served in GET /state. */
 export interface RoomDigest {
@@ -70,44 +70,44 @@ export function roomDigest(inputs: RoomDigestInputs, now = Date.now()): Record<s
   const voice = inputs.voice ?? {};
   // where the cameras name a household member by a live face read (a position hypothesis does not outrank a voice)
   const seenIn = new Map<string, string>();
-  for (const [z, v] of Object.entries(vision))
-    for (const p of v.people) if (p.cls === "household" && p.id && !p.assumed) seenIn.set(String(p.id).toLowerCase(), z);
+  for (const [zone, seen] of Object.entries(vision))
+    for (const person of seen.people) if (person.cls === "household" && person.id && !person.assumed) seenIn.set(String(person.id).toLowerCase(), zone);
   const zones = new Set<string>([
     ...Object.keys(ambient),
     ...Object.keys(vision),
     ...Object.keys(voice),
-    ...Object.keys(pir).filter((z) => pir[z]),
+    ...Object.keys(pir).filter((zone) => pir[zone]),
   ]);
 
   const out: Record<string, RoomDigest> = {};
   for (const zone of zones) {
-    const v = vision[zone];
-    const a = ambient[zone];
-    const p = pir[zone] === true;
+    const seen = vision[zone];
+    const sound = ambient[zone];
+    const motion = pir[zone] === true;
 
     const source: RoomDigest["source"] = [];
-    if (v) source.push("vision");
-    if (a) source.push("ambient");
-    if (p) source.push("pir");
+    if (seen) source.push("vision");
+    if (sound) source.push("ambient");
+    if (motion) source.push("pir");
 
     // People: the camera roster, with the voices recognised here naming whoever the cameras could not.
-    let people: RoomPerson[] | undefined = v ? [...v.people] : undefined;
-    const heard = (voice[zone] ?? []).filter((h) => {
-      if (people?.some((x) => same(x.id, h.id) || same(x.name, h.name))) return false; // the cameras already name them here
-      const elsewhere = seenIn.get(h.id.toLowerCase());
+    let people: RoomPerson[] | undefined = seen ? [...seen.people] : undefined;
+    const heard = (voice[zone] ?? []).filter((heardVoice) => {
+      if (people?.some((person) => same(person.id, heardVoice.id) || same(person.name, heardVoice.name))) return false; // the cameras already name them here
+      const elsewhere = seenIn.get(heardVoice.id.toLowerCase());
       return !(elsewhere && elsewhere !== zone); // the cameras name them in another room right now
     });
-    const unnamed = (people ?? []).filter((x) => !x.name);
+    const unnamed = (people ?? []).filter((person) => !person.name);
     const placed: RoomPerson[] = [];
-    heard.forEach((h, i) => {
-      const heardAgoS = Math.max(0, Math.round((now - h.heardAt) / 1000));
-      const body = unnamed[i];
-      if (v && !body && heardAgoS > VOICE_FRESH_S) return; // the cameras cover the room and see nobody unnamed: they left
+    heard.forEach((heardVoice, index) => {
+      const heardAgoS = Math.max(0, Math.round((now - heardVoice.heardAt) / 1000));
+      const body = unnamed[index];
+      if (seen && !body && heardAgoS > VOICE_FRESH_S) return; // the cameras cover the room and see nobody unnamed: they left
       const one = heard.length === 1 && unnamed.length === 1 ? body : undefined; // one voice, one unnamed body: it is theirs
-      if (body) people = people!.filter((x) => x !== body);
+      if (body) people = people!.filter((person) => person !== body);
       placed.push({
         ...(one ? { dwellS: one.dwellS, moving: one.moving, posture: one.posture } : {}),
-        id: h.id, name: h.name, cls: "household", confidence: h.confidence, via: "voice", heardAgoS,
+        id: heardVoice.id, name: heardVoice.name, cls: "household", confidence: heardVoice.confidence, via: "voice", heardAgoS,
       });
     });
     if (placed.length) {
@@ -116,25 +116,25 @@ export function roomDigest(inputs: RoomDigestInputs, now = Date.now()): Record<s
     }
 
     const occupied =
-      (v ? v.occupied || v.count > 0 : false) || a?.occupied === true || p || placed.length > 0;
+      (seen ? seen.occupied || seen.count > 0 : false) || sound?.occupied === true || motion || placed.length > 0;
 
     // Latest observation among the sources; PIR has no timestamp of its own, so fall back to `now`.
-    const stamps = [v?.observedAt, a?.observedAt].filter((s): s is string => !!s);
+    const stamps = [seen?.observedAt, sound?.observedAt].filter((stamp): stamp is string => !!stamp);
     const observedAt = stamps.length
-      ? stamps.reduce((latest, s) => (s > latest ? s : latest))
+      ? stamps.reduce((latest, stamp) => (stamp > latest ? stamp : latest))
       : new Date(now).toISOString();
 
     out[zone] = {
       zone,
       occupied,
-      ...(v ? { count: Math.max(v.count, people!.length) } : {}),
+      ...(seen ? { count: Math.max(seen.count, people!.length) } : {}),
       ...(people ? { people } : {}),
-      ...(v?.activity ? { activity: v.activity } : {}),
-      ...(v?.activityHint
-        ? { activityHint: v.activityHint, activityHintConf: v.activityHintConf ?? "low" }
+      ...(seen?.activity ? { activity: seen.activity } : {}),
+      ...(seen?.activityHint
+        ? { activityHint: seen.activityHint, activityHintConf: seen.activityHintConf ?? "low" }
         : {}),
-      ...(a?.activityLevel !== undefined ? { activityLevel: a.activityLevel } : {}),
-      ...(a?.noiseLevel !== undefined ? { noiseLevel: a.noiseLevel } : {}),
+      ...(sound?.activityLevel !== undefined ? { activityLevel: sound.activityLevel } : {}),
+      ...(sound?.noiseLevel !== undefined ? { noiseLevel: sound.noiseLevel } : {}),
       source,
       observedAt,
     };

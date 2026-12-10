@@ -50,8 +50,8 @@ const BACKGROUND_EMA_ALPHA = 0.3; // weight on each new background-only reading;
 
 const byZone = new Map<string, { digest: AmbientDigest; expiresAt: number }>();
 
-const clamp01 = (n: unknown): number | undefined =>
-  typeof n === "number" && Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : undefined;
+const clamp01 = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : undefined;
 
 /** Validate + record a ping. Returns the stored digest, or null when the zone is missing/invalid (the
  *  route answers 400). Numbers are clamped to 0..1; `occupied` must be a real boolean to be kept.
@@ -61,11 +61,11 @@ const clamp01 = (n: unknown): number | undefined =>
  *  it in via the EMA; an utterance ping — or a background ping with no usable `noiseLevel` — carries
  *  the previous value forward UNCHANGED rather than clobbering or resetting it. (EMA of inputs already
  *  clamped 0..1 stays in 0..1 by construction, so no extra clamp is needed on the blended result.) */
-export function recordAmbient(p: AmbientPing, now = Date.now()): AmbientDigest | null {
-  const zone = typeof p.zone === "string" ? p.zone.trim() : "";
+export function recordAmbient(ping: AmbientPing, now = Date.now()): AmbientDigest | null {
+  const zone = typeof ping.zone === "string" ? ping.zone.trim() : "";
   if (!zone) return null;
-  const noise = clamp01(p.noiseLevel);
-  const isUtterance = p.utterance === true;
+  const noise = clamp01(ping.noiseLevel);
+  const isUtterance = ping.utterance === true;
   const prevBackground = byZone.get(zone)?.digest.background;
   const background =
     isUtterance || noise === undefined
@@ -76,8 +76,8 @@ export function recordAmbient(p: AmbientPing, now = Date.now()): AmbientDigest |
   const digest: AmbientDigest = {
     zone,
     noiseLevel: noise,
-    activityLevel: clamp01(p.activityLevel),
-    occupied: typeof p.occupied === "boolean" ? p.occupied : undefined,
+    activityLevel: clamp01(ping.activityLevel),
+    occupied: typeof ping.occupied === "boolean" ? ping.occupied : undefined,
     background,
     observedAt: new Date(now).toISOString(),
   };
@@ -88,12 +88,12 @@ export function recordAmbient(p: AmbientPing, now = Date.now()): AmbientDigest |
 /** The live per-zone ambient map with stale zones pruned — the exact shape exposed in GET /state. */
 export function ambientByZone(now = Date.now()): Record<string, AmbientDigest> {
   const out: Record<string, AmbientDigest> = {};
-  for (const [zone, e] of byZone) {
-    if (e.expiresAt <= now) {
+  for (const [zone, entry] of byZone) {
+    if (entry.expiresAt <= now) {
       byZone.delete(zone);
       continue;
     }
-    out[zone] = e.digest;
+    out[zone] = entry.digest;
   }
   return out;
 }

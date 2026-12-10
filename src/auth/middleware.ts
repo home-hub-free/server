@@ -36,9 +36,9 @@ function readToken(req: Request): string {
 }
 
 /** Constant-time string compare that fails closed on a length mismatch. */
-function safeEqual(a: string, b: string): boolean {
-  const ab = Buffer.from(a);
-  const bb = Buffer.from(b);
+function safeEqual(given: string, expected: string): boolean {
+  const ab = Buffer.from(given);
+  const bb = Buffer.from(expected);
   if (ab.length !== bb.length) return false;
   return crypto.timingSafeEqual(ab, bb);
 }

@@ -66,16 +66,16 @@ class Announcer {
    */
   private routeZonedAnnounce(text: string, zone: string, expectReply = false): Promise<boolean> {
     // Node 18+ global fetch (server tsconfig lib doesn't declare it — reach it off globalThis).
-    const f = (globalThis as any).fetch as undefined | ((url: string, init: any) => Promise<{ ok: boolean }>);
-    if (!f) return Promise.resolve(false);
-    return f(process.env.SATELLITE_AUDIO_URL as string, {
+    const fetcher = (globalThis as any).fetch as undefined | ((url: string, init: any) => Promise<{ ok: boolean }>);
+    if (!fetcher) return Promise.resolve(false);
+    return fetcher(process.env.SATELLITE_AUDIO_URL as string, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       // expectReply rides to the delivery flow, which flags the burst's LAST clip
       // `listen=1` so the satellite opens its mic for the answer (no wake name).
       body: JSON.stringify({ text, zone, expectReply }),
     })
-      .then((r) => r.ok)
+      .then((response) => response.ok)
       .catch(() => false);
   }
 

@@ -243,7 +243,7 @@ export class Node {
   }
 
   private hasWritableChannels(): boolean {
-    return this.channels.some((c) => c.writable);
+    return this.channels.some((channel) => channel.writable);
   }
 
   // ── Channel facade ─────────────────────────────────────────────────────────
@@ -469,9 +469,9 @@ export class Node {
 
   private parseTimeValue(timeValue: string): Date {
     const now = new Date();
-    const [h, m] = timeValue.split(":");
-    now.setHours(parseInt(h));
-    now.setMinutes(m != null ? parseInt(m) : 0);
+    const [hour, minute] = timeValue.split(":");
+    now.setHours(parseInt(hour));
+    now.setMinutes(minute != null ? parseInt(minute) : 0);
     now.setSeconds(0);
     return now;
   }
@@ -530,7 +530,7 @@ export class Node {
 
   /** A sensor node reported a reading. */
   report(value: any, source: IngestionSource = "device") {
-    const sensorChannels = this.channels.filter((c) => c.role === "sensor");
+    const sensorChannels = this.channels.filter((channel) => channel.role === "sensor");
     if (sensorChannels.length === 1 && sensorChannels[0].kind === "boolean") {
       this.updateBooleanSensor(value, sensorChannels[0].key, source);
     } else {
@@ -564,7 +564,7 @@ export class Node {
   /** The lone boolean sensor channel, if this node is a single-channel boolean
    * sensor (presence/motion); otherwise undefined. */
   private booleanSensorChannel(): ChannelSpec | undefined {
-    const sensorChannels = this.channels.filter((c) => c.role === "sensor");
+    const sensorChannels = this.channels.filter((channel) => channel.role === "sensor");
     return sensorChannels.length === 1 && sensorChannels[0].kind === "boolean"
       ? sensorChannels[0]
       : undefined;
@@ -615,12 +615,12 @@ export class Node {
     // covered temp would also drop a co-reported humidity swing from the reaction plane —
     // acceptable; the reading is still recorded to memory, with true provenance.)
     const present = sensorChannels
-      .map((c) => ({ key: c.key, value: this.cv(c.key) }))
-      .filter((c) => c.value !== undefined) as { key: string; value: boolean | number }[];
-    const covered = present.some((c) => Node.isCovered(this, c.key, c.value));
+      .map((channel) => ({ key: channel.key, value: this.cv(channel.key) }))
+      .filter((reading) => reading.value !== undefined) as { key: string; value: boolean | number }[];
+    const covered = present.some((reading) => Node.isCovered(this, reading.key, reading.value));
     emitSensorEvent(this.asSensorLike(), source, covered ? { coveredByEffect: true } : {});
     // Re-evaluate every sensor channel this reading carries.
-    present.forEach((c) => Node.automations(this, c.key, c.value));
+    present.forEach((reading) => Node.automations(this, reading.key, reading.value));
   }
 
   /** Adopt the ± and calibration state a sensor node sends with a climate reading
@@ -628,11 +628,11 @@ export class Node {
   setClimateCal(acc: unknown, cal: unknown) {
     if (typeof acc === "number" && Number.isFinite(acc)) this.climateAcc = acc;
     if (cal && typeof cal === "object") {
-      const c = { ...(cal as ClimateCal) };
+      const calibration = { ...(cal as ClimateCal) };
       const backS = Number((cal as any).back_s);
-      if (Number.isFinite(backS) && backS > 0) c.backAt = Date.now() + backS * 1000;
-      delete (c as any).back_s;
-      this.cal = c;
+      if (Number.isFinite(backS) && backS > 0) calibration.backAt = Date.now() + backS * 1000;
+      delete (calibration as any).back_s;
+      this.cal = calibration;
     }
   }
 
@@ -761,15 +761,15 @@ export function captureStreamDeclare(
   if (typeof body.fw_version === "string" && body.fw_version) {
     node.fwVersion = body.fw_version;
   }
-  const s = body.stream;
-  if (s && typeof s === "object" && typeof s.path === "string" && s.path) {
+  const stream = body.stream;
+  if (stream && typeof stream === "object" && typeof stream.path === "string" && stream.path) {
     node.stream = {
-      proto: typeof s.proto === "string" ? s.proto : "mjpeg-http",
-      port: Number(s.port) || 81,
-      path: s.path,
-      ...(typeof s.snapshot === "string" ? { snapshot: s.snapshot } : {}),
-      ...(typeof s.res === "string" ? { res: s.res } : {}),
-      ...(s.fps != null && Number.isFinite(Number(s.fps)) ? { fps: Number(s.fps) } : {}),
+      proto: typeof stream.proto === "string" ? stream.proto : "mjpeg-http",
+      port: Number(stream.port) || 81,
+      path: stream.path,
+      ...(typeof stream.snapshot === "string" ? { snapshot: stream.snapshot } : {}),
+      ...(typeof stream.res === "string" ? { res: stream.res } : {}),
+      ...(stream.fps != null && Number.isFinite(Number(stream.fps)) ? { fps: Number(stream.fps) } : {}),
     };
   }
 }

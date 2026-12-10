@@ -168,8 +168,8 @@ export function isObjectBlobCategory(category: string | undefined): boolean {
 }
 
 /** A plain `{...}` value blob (not null, not an array). */
-export function isPlainObject(v: any): v is Record<string, any> {
-  return v !== null && typeof v === "object" && !Array.isArray(v);
+export function isPlainObject(value: any): value is Record<string, any> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 /**
@@ -211,16 +211,16 @@ export function reconcileValueWrite(category: string | undefined, previous: any,
 
   const base: any = previous && typeof previous === "object" ? { ...previous } : {};
   if (incoming && typeof incoming === "object") {
-    for (const [k, v] of Object.entries(incoming)) {
-      if (v !== null && v !== undefined) base[k] = v;
+    for (const [key, value] of Object.entries(incoming)) {
+      if (value !== null && value !== undefined) base[key] = value;
     }
   }
 
   for (const spec of channelSchema(category) ?? []) {
     if (spec.kind !== "number" || !spec.range || base[spec.key] == null) continue;
-    const n = Number(base[spec.key]);
-    if (Number.isFinite(n)) {
-      base[spec.key] = Math.min(spec.range.max, Math.max(spec.range.min, n));
+    const current = Number(base[spec.key]);
+    if (Number.isFinite(current)) {
+      base[spec.key] = Math.min(spec.range.max, Math.max(spec.range.min, current));
     } else if (previous && typeof previous === "object" && previous[spec.key] != null) {
       base[spec.key] = previous[spec.key];
     } else {
@@ -261,7 +261,7 @@ export function channelValue(
 ): boolean | number | undefined {
   // A self-described node's declared schema wins over the (absent) code-owned one.
   const spec =
-    (declared?.length ? declared : channelSchema(category) ?? []).find((s) => s.key === key) ??
+    (declared?.length ? declared : channelSchema(category) ?? []).find((candidate) => candidate.key === key) ??
     inferredSpec(key, deviceValue);
   if (!spec) return undefined;
   return readChannelValue(category, spec, deviceValue);
@@ -272,8 +272,8 @@ export function channelValue(
 function inferredSpec(key: string, deviceValue: any): ChannelSpec | undefined {
   if (isPlainObject(deviceValue)) {
     if (!(key in deviceValue)) return undefined;
-    const v = deviceValue[key];
-    return { key, role: "sensor", kind: typeof v === "boolean" ? "boolean" : "number", writable: false };
+    const value = deviceValue[key];
+    return { key, role: "sensor", kind: typeof value === "boolean" ? "boolean" : "number", writable: false };
   }
   if (key !== "value") return undefined;
   return { key, role: "actuator", kind: typeof deviceValue === "boolean" ? "boolean" : "number", writable: true };
@@ -296,22 +296,22 @@ export function withChannelValue(
   }
   if (category === "temp/humidity") {
     const [temperature, humidity] = String(deviceValue ?? "").split(":");
-    const t = key === "temperature" ? newValue : temperature ?? "";
-    const h = key === "humidity" ? newValue : humidity ?? "";
-    return `${t}:${h}`;
+    const temperatureNow = key === "temperature" ? newValue : temperature ?? "";
+    const humidityNow = key === "humidity" ? newValue : humidity ?? "";
+    return `${temperatureNow}:${humidityNow}`;
   }
   return newValue;
 }
 
 /** Coerce a possibly-stringy reading to a finite number, else null. */
-function toNumber(v: any): number | null {
-  const n = typeof v === "boolean" ? (v ? 1 : 0) : Number(v);
-  return Number.isFinite(n) ? n : null;
+function toNumber(value: any): number | null {
+  const number = typeof value === "boolean" ? (value ? 1 : 0) : Number(value);
+  return Number.isFinite(number) ? number : null;
 }
 
 /** Coerce a possibly-stringy boolean ('false'/0/'') to a real boolean. */
-export function toBoolean(v: any): boolean {
-  return v === true || v === 1 || v === "true" || v === "1";
+export function toBoolean(value: any): boolean {
+  return value === true || value === 1 || value === "true" || value === "1";
 }
 
 /**
@@ -329,11 +329,11 @@ export function toBoolean(v: any): boolean {
 export function encodeNoiseLayers(layers: unknown): string | undefined {
   if (!Array.isArray(layers) || layers.length === 0) return undefined;
   const tokens = layers
-    .filter((l): l is { id: string; on?: boolean; level?: number } => !!l && typeof l === "object" && typeof (l as any).id === "string")
-    .map((l) => {
-      const raw = Number((l as any).level);
+    .filter((light): light is { id: string; on?: boolean; level?: number } => !!light && typeof light === "object" && typeof (light as any).id === "string")
+    .map((light) => {
+      const raw = Number((light as any).level);
       const level = Number.isFinite(raw) ? Math.min(100, Math.max(0, Math.round(raw))) : 0;
-      return `${toBoolean((l as any).on) ? "" : "-"}${(l as any).id}:${level}`;
+      return `${toBoolean((light as any).on) ? "" : "-"}${(light as any).id}:${level}`;
     });
   return tokens.length ? tokens.join(",") : undefined;
 }
@@ -370,17 +370,17 @@ export interface SetRequest {
 
 /** Encode a channel value for the `/set?...&value=` query. Booleans go to 1/0 to
  * match the firmware contract; numbers/strings pass through. */
-function encodeSetValue(v: any): string | number {
-  if (typeof v === "boolean") return v ? 1 : 0;
-  return v;
+function encodeSetValue(value: any): string | number {
+  if (typeof value === "boolean") return value ? 1 : 0;
+  return value;
 }
 
 /** `{fan:true, level:40}` → `fan=1&level=40` (scalar keys only; nested blobs and
  * arrays are the device's own business and never ride the generic wire). */
 export function encodeBlobParams(value: Record<string, any>): string {
   return Object.entries(value)
-    .filter(([, v]) => v !== null && v !== undefined && typeof v !== "object")
-    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(encodeSetValue(v)))}`)
+    .filter(([, entryValue]) => entryValue !== null && entryValue !== undefined && typeof entryValue !== "object")
+    .map(([key, entryValue]) => `${encodeURIComponent(key)}=${encodeURIComponent(String(encodeSetValue(entryValue)))}`)
     .join("&");
 }
 
@@ -425,23 +425,23 @@ export function buildSetRequests(opts: {
     opts.channels?.length
       ? opts.channels
       : channelSchema(opts.category) ?? [{ key: "value", role: "actuator", kind: "number", writable: true } as ChannelSpec];
-  const specs = schema.filter((s) => s.writable);
+  const specs = schema.filter((spec) => spec.writable);
 
   if (isObjectBlobValue(opts.category, opts.value)) {
     const next = opts.value ?? {};
     const prev = opts.previous ?? {};
     return specs
-      .filter((s) => prev[s.key] !== next[s.key]) // only changed channels
-      .map((s) => ({
-        url: `${base}/set?ch=${s.key}&value=${encodeSetValue(next[s.key])}`,
-        channel: s.key,
+      .filter((spec) => prev[spec.key] !== next[spec.key]) // only changed channels
+      .map((spec) => ({
+        url: `${base}/set?ch=${spec.key}&value=${encodeSetValue(next[spec.key])}`,
+        channel: spec.key,
       }));
   }
 
   // Single-value device: its lone writable channel carries the scalar value.
-  return specs.map((s) => ({
-    url: `${base}/set?ch=${s.key}&value=${encodeSetValue(opts.value)}`,
-    channel: s.key,
+  return specs.map((spec) => ({
+    url: `${base}/set?ch=${spec.key}&value=${encodeSetValue(opts.value)}`,
+    channel: spec.key,
   }));
 }
 

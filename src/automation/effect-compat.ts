@@ -18,31 +18,31 @@ import type { NormalizedEffect } from "../db/effects-normalize";
  * the flat semantics: wake on the channel change, act only if the comparison holds). A
  * flat time rule becomes a time trigger with one unconditional arm.
  */
-export function flatToEffect(n: NormalizedEffect): Effect {
-  if (n.when.source === "time") {
+export function flatToEffect(flat: NormalizedEffect): Effect {
+  if (flat.when.source === "time") {
     return {
-      trigger: { source: "time", at: n.when.at },
-      arms: [{ when: [], set: n.set }],
-      enabled: n.enabled !== false,
+      trigger: { source: "time", at: flat.when.at },
+      arms: [{ when: [], set: flat.set }],
+      enabled: flat.enabled !== false,
     };
   }
   return {
-    trigger: { source: "sensor", nodeId: n.when.nodeId, channel: n.when.channel },
+    trigger: { source: "sensor", nodeId: flat.when.nodeId, channel: flat.when.channel },
     arms: [
       {
         when: [
           {
             kind: "sensor",
-            nodeId: n.when.nodeId,
-            channel: n.when.channel,
-            op: n.when.op,
-            value: n.when.value,
+            nodeId: flat.when.nodeId,
+            channel: flat.when.channel,
+            op: flat.when.op,
+            value: flat.when.value,
           },
         ],
-        set: n.set,
+        set: flat.set,
       },
     ],
-    enabled: n.enabled !== false,
+    enabled: flat.enabled !== false,
   };
 }
 
@@ -56,20 +56,20 @@ export function flatToEffect(n: NormalizedEffect): Effect {
  * boolean `eq true` guard (a bare trigger). For a time trigger, the arm's guards are
  * dropped (flat time rules carry none).
  */
-export function effectToFlat(e: Effect): NormalizedEffect | null {
-  if (e.arms.length !== 1) return null;
-  const arm = e.arms[0];
+export function effectToFlat(effect: Effect): NormalizedEffect | null {
+  if (effect.arms.length !== 1) return null;
+  const arm = effect.arms[0];
 
-  const trigger = e.trigger;
+  const trigger = effect.trigger;
   if (trigger.source === "time") {
-    return { when: { source: "time", at: trigger.at }, set: arm.set, enabled: e.enabled !== false };
+    return { when: { source: "time", at: trigger.at }, set: arm.set, enabled: effect.enabled !== false };
   }
 
   const guard = arm.when.find(
-    (c): c is Extract<Condition, { kind: "sensor" }> =>
-      c.kind === "sensor" &&
-      c.nodeId === trigger.nodeId &&
-      c.channel === trigger.channel,
+    (condition): condition is Extract<Condition, { kind: "sensor" }> =>
+      condition.kind === "sensor" &&
+      condition.nodeId === trigger.nodeId &&
+      condition.channel === trigger.channel,
   );
   return {
     when: {
@@ -80,7 +80,7 @@ export function effectToFlat(e: Effect): NormalizedEffect | null {
       value: guard ? guard.value : true,
     },
     set: arm.set,
-    enabled: e.enabled !== false,
+    enabled: effect.enabled !== false,
   };
 }
 
@@ -92,8 +92,8 @@ export function flatListToEffects(list: NormalizedEffect[]): Effect[] {
 /** Convert a full dynamic list to flat, dropping rules with no flat equivalent. */
 export function effectsToFlatList(effects: Effect[]): NormalizedEffect[] {
   const out: NormalizedEffect[] = [];
-  for (const e of effects) {
-    const flat = effectToFlat(e);
+  for (const effect of effects) {
+    const flat = effectToFlat(effect);
     if (flat) out.push(flat);
   }
   return out;
@@ -106,19 +106,19 @@ export function effectsToFlatList(effects: Effect[]): NormalizedEffect[] {
  * form post. The opposite direction of `effectToFlat` — this is what lets the
  * reader author multi-arm, context-conditioned rules the flat shape can't express.
  */
-export function parseDynamicEffect(raw: any, decode: (v: any) => any = (v) => v): Effect {
-  const t = raw?.trigger ?? {};
+export function parseDynamicEffect(raw: any, decode: (value: any) => any = (value) => value): Effect {
+  const rawTrigger = raw?.trigger ?? {};
   const trigger: Trigger =
-    t.source === "time"
-      ? { source: "time", at: String(t.at ?? "") }
-      : { source: "sensor", nodeId: String(t.nodeId ?? ""), channel: String(t.channel ?? "") };
+    rawTrigger.source === "time"
+      ? { source: "time", at: String(rawTrigger.at ?? "") }
+      : { source: "sensor", nodeId: String(rawTrigger.nodeId ?? ""), channel: String(rawTrigger.channel ?? "") };
 
-  const arms: Arm[] = (raw?.arms ?? []).map((a: any) => ({
-    when: (a?.when ?? []).map((c: any) => parseCondition(c, decode)),
+  const arms: Arm[] = (raw?.arms ?? []).map((arm: any) => ({
+    when: (arm?.when ?? []).map((condition: any) => parseCondition(condition, decode)),
     set: {
-      nodeId: String(a?.set?.nodeId ?? ""),
-      channel: String(a?.set?.channel ?? ""),
-      value: decode(a?.set?.value),
+      nodeId: String(arm?.set?.nodeId ?? ""),
+      channel: String(arm?.set?.channel ?? ""),
+      value: decode(arm?.set?.value),
     },
   }));
 
@@ -130,16 +130,16 @@ export function parseDynamicEffect(raw: any, decode: (v: any) => any = (v) => v)
   };
 }
 
-function parseCondition(c: any, decode: (v: any) => any): Condition {
-  switch (c?.kind) {
+function parseCondition(condition: any, decode: (value: any) => any): Condition {
+  switch (condition?.kind) {
     case "time":
-      return { kind: "time", op: c.op, from: String(c.from ?? ""), to: c.to !== undefined ? String(c.to) : undefined };
+      return { kind: "time", op: condition.op, from: String(condition.from ?? ""), to: condition.to !== undefined ? String(condition.to) : undefined };
     case "dow":
-      return { kind: "dow", days: (c.days ?? []).map((d: any) => Number(d)) };
+      return { kind: "dow", days: (condition.days ?? []).map((day: any) => Number(day)) };
     case "state":
-      return { kind: "state", nodeId: String(c.nodeId ?? ""), channel: String(c.channel ?? ""), op: c.op as Op, value: decode(c.value) };
+      return { kind: "state", nodeId: String(condition.nodeId ?? ""), channel: String(condition.channel ?? ""), op: condition.op as Op, value: decode(condition.value) };
     case "sensor":
     default:
-      return { kind: "sensor", nodeId: String(c.nodeId ?? ""), channel: String(c.channel ?? ""), op: c.op as Op, value: decode(c.value) };
+      return { kind: "sensor", nodeId: String(condition.nodeId ?? ""), channel: String(condition.channel ?? ""), op: condition.op as Op, value: decode(condition.value) };
   }
 }

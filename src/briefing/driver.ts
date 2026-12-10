@@ -69,19 +69,19 @@ const defaultLatch: LatchStore = {
 };
 
 /** Local calendar-day key ("2026-07-02") — latch granularity and the calendar `from` param. */
-export function localDateKey(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+export function localDateKey(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
 /** "HH:MM" → minutes-of-day, or null when malformed. */
-function parseHM(s: string | undefined): number | null {
-  if (!s) return null;
-  const m = /^(\d{1,2}):(\d{2})$/.exec(s.trim());
-  if (!m) return null;
-  const h = Number(m[1]);
-  const min = Number(m[2]);
-  if (h > 23 || min > 59) return null;
-  return h * 60 + min;
+function parseHM(text: string | undefined): number | null {
+  if (!text) return null;
+  const match = /^(\d{1,2}):(\d{2})$/.exec(text.trim());
+  if (!match) return null;
+  const hour = Number(match[1]);
+  const min = Number(match[2]);
+  if (hour > 23 || min > 59) return null;
+  return hour * 60 + min;
 }
 
 function windowFor(prefs: BriefPrefs): { start: number; end: number } {
@@ -102,19 +102,19 @@ export function confidentZone(
 ): { zone: string; shared: boolean; activity?: string; dwellS?: number } | undefined {
   const id = user.id.toLowerCase();
   const name = user.displayName.trim().toLowerCase();
-  for (const r of Object.values(rooms)) {
-    for (const p of r.people ?? []) {
+  for (const room of Object.values(rooms)) {
+    for (const person of room.people ?? []) {
       const match =
-        (p.id && p.id.toLowerCase() === id) ||
-        (p.name && p.name.trim().toLowerCase() === name);
+        (person.id && person.id.toLowerCase() === id) ||
+        (person.name && person.name.trim().toLowerCase() === name);
       if (!match) continue;
-      if (p.cls !== "household" || (p.confidence ?? 0) < IDENTITY_CONFIDENCE_MIN) continue;
-      const count = r.count ?? r.people?.length ?? 1;
+      if (person.cls !== "household" || (person.confidence ?? 0) < IDENTITY_CONFIDENCE_MIN) continue;
+      const count = room.count ?? room.people?.length ?? 1;
       return {
-        zone: r.zone,
+        zone: room.zone,
         shared: count > 1,
-        ...(r.activity ? { activity: r.activity } : {}),
-        ...(p.dwellS !== undefined ? { dwellS: p.dwellS } : {}),
+        ...(room.activity ? { activity: room.activity } : {}),
+        ...(person.dwellS !== undefined ? { dwellS: person.dwellS } : {}),
       };
     }
   }
