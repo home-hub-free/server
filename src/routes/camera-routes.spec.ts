@@ -28,16 +28,16 @@ const mockedEmit = emitCameraControl as jest.Mock;
 type Handler = (req: any, res: any) => Promise<void>;
 const handlers: Record<string, Handler> = {};
 const fakeApp: any = {
-  get: (path: string, h: Handler) => (handlers[`GET ${path}`] = h),
-  post: (path: string, _auth: any, h: Handler) => (handlers[`POST ${path}`] = h),
-  delete: (path: string, _auth: any, h: Handler) => (handlers[`DELETE ${path}`] = h),
+  get: (path: string, routeHandler: Handler) => (handlers[`GET ${path}`] = routeHandler),
+  post: (path: string, _auth: any, routeHandler: Handler) => (handlers[`POST ${path}`] = routeHandler),
+  delete: (path: string, _auth: any, routeHandler: Handler) => (handlers[`DELETE ${path}`] = routeHandler),
 };
 initCameraRoutes(fakeApp);
 
 function fakeRes() {
   const res: any = { statusCode: 200 };
-  res.status = (s: number) => ((res.statusCode = s), res);
-  res.send = (b: any) => ((res.body = b), res);
+  res.status = (status: number) => ((res.statusCode = status), res);
+  res.send = (body: any) => ((res.body = body), res);
   return res;
 }
 

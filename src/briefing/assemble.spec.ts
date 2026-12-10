@@ -12,49 +12,49 @@ describe("assembleBrief", () => {
   it("returns null when the owner has NO personal calendar (never falls back to family)", async () => {
     // The calendar router degrades owner=<unlinked person> to the family calendar; the /sources
     // gate is what keeps that fallback out of a personal brief.
-    const f = fetchers({ calendarSources: async () => [{ kind: "family" }] });
-    expect(await assembleBrief("bob", "2026-07-02", f)).toBeNull();
+    const sources = fetchers({ calendarSources: async () => [{ kind: "family" }] });
+    expect(await assembleBrief("bob", "2026-07-02", sources)).toBeNull();
   });
 
   it("returns the day's events + weather for a linked owner", async () => {
-    const f = fetchers({
+    const sources = fetchers({
       calendarEvents: async () => [{ title: "Dentista", start: "2026-07-02T09:00" }],
     });
-    const facts = await assembleBrief("david", "2026-07-02", f);
+    const facts = await assembleBrief("david", "2026-07-02", sources);
     expect(facts!.events).toHaveLength(1);
     expect(facts!.weather).toEqual({ min: 12, max: 24, description: "despejado" });
   });
 
   it("merges multi-calendar reads chronologically (service returns them grouped per calendar)", async () => {
-    const f = fetchers({
+    const sources = fetchers({
       calendarEvents: async () => [
         { title: "Cena", start: "2026-07-02T20:00", calendar: "personal" },
         { title: "Busy", start: "2026-07-02T10:30", calendar: "work" },
       ],
     });
-    const facts = await assembleBrief("david", "2026-07-02", f);
-    expect(facts!.events.map((e) => e.title)).toEqual(["Busy", "Cena"]);
+    const facts = await assembleBrief("david", "2026-07-02", sources);
+    expect(facts!.events.map((event) => event.title)).toEqual(["Busy", "Cena"]);
   });
 
   it("a weather failure degrades to weather:null, never blocks the calendar half", async () => {
-    const f = fetchers({
+    const sources = fetchers({
       calendarEvents: async () => [{ title: "Dentista", start: "2026-07-02T09:00" }],
       weather: async () => {
         throw new Error("open-meteo down");
       },
     });
-    const facts = await assembleBrief("david", "2026-07-02", f);
+    const facts = await assembleBrief("david", "2026-07-02", sources);
     expect(facts!.events).toHaveLength(1);
     expect(facts!.weather).toBeNull();
   });
 
   it("a calendar failure propagates (the driver retries next tick)", async () => {
-    const f = fetchers({
+    const sources = fetchers({
       calendarEvents: async () => {
         throw new Error("agenda 502");
       },
     });
-    await expect(assembleBrief("david", "2026-07-02", f)).rejects.toThrow("502");
+    await expect(assembleBrief("david", "2026-07-02", sources)).rejects.toThrow("502");
   });
 });
 

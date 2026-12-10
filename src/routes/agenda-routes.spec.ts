@@ -19,22 +19,22 @@ initAgendaRoutes(fakeApp);
 
 function call(method: string, path: string, body: any = {}, query: any = {}, params: any = {}) {
   const res: any = { statusCode: 200 };
-  res.status = (s: number) => ((res.statusCode = s), res);
-  res.send = (b: any) => ((res.body = b), res);
+  res.status = (status: number) => ((res.statusCode = status), res);
+  res.send = (sent: any) => ((res.body = sent), res);
   handlers[`${method} ${path}`]({ body, query, params, user: { id: "u1" } }, res);
   return res;
 }
 
-const pad = (n: number) => String(n).padStart(2, "0");
-const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const tomorrow = () => { const d = new Date(); d.setDate(d.getDate() + 1); return d; };
+const pad = (number: number) => String(number).padStart(2, "0");
+const ymd = (date: Date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+const tomorrow = () => { const date = new Date(); date.setDate(date.getDate() + 1); return date; };
 
 const changes: string[] = [];
-onAgendaChanged((c) => changes.push(c.reason));
+onAgendaChanged((change) => changes.push(change.reason));
 
 beforeEach(() => {
   // Isolate: cancel everything the previous test left (the repo has no truncate by design).
-  for (const r of AgendaDB.agendaRows()) AgendaDB.remove(r.id);
+  for (const row of AgendaDB.agendaRows()) AgendaDB.remove(row.id);
   changes.length = 0;
 });
 
@@ -69,7 +69,7 @@ describe("POST /agenda", () => {
     const res = call("POST", "/agenda", { kind: "event", title: "Vacaciones", start: `${day}T08:00`, remind_min: null });
     expect(AgendaDB.get(res.body.item.id)!.notify_at).toBeNull();
     const list = call("GET", "/agenda", {}, { from: day, to: day });
-    expect(list.body.items.map((o: any) => o.title)).toContain("Vacaciones");
+    expect(list.body.items.map((item: any) => item.title)).toContain("Vacaciones");
   });
 
   it("a reminder is stored as a calendar entry said at its start, in its own words (one calendar)", () => {
@@ -95,8 +95,8 @@ describe("POST /agenda", () => {
     expect(row.notify_at).toBe(row.fire_at);
     const spoken: string[] = [];
     const done: string[] = [];
-    fireDue(new Date(Date.parse(row.fire_at!) + 1000), (t: string) => spoken.push(t), AgendaDB, {
-      actuate: (a) => done.push(`${a.id}=${a.value}`),
+    fireDue(new Date(Date.parse(row.fire_at!) + 1000), (text: string) => spoken.push(text), AgendaDB, {
+      actuate: (action) => done.push(`${action.id}=${action.value}`),
     });
     expect(done).toEqual(["aire-sala=false"]);
     expect(spoken).toEqual([]);
@@ -104,7 +104,7 @@ describe("POST /agenda", () => {
     expect(next.status).toBe("pending");
     expect(Date.parse(next.fire_at!) - Date.parse(row.fire_at!)).toBe(24 * 3600_000);
     const later = new Date(Date.parse(next.fire_at!));
-    const listed = call("GET", "/agenda", {}, { from: day, to: ymd(later) }).body.items.find((i: any) => i.id === row.id);
+    const listed = call("GET", "/agenda", {}, { from: day, to: ymd(later) }).body.items.find((item: any) => item.id === row.id);
     expect(listed.action).toEqual([{ id: "aire-sala", value: false }]);
     expect(call("POST", "/agenda", { title: "x", start: `${day}T09:00`, action: [{ value: 1 }] }).statusCode).toBe(400);
   });
@@ -127,12 +127,12 @@ describe("GET /agenda + GET /events", () => {
     call("POST", "/agenda", { kind: "event", title: "Junta", start: `${day}T11:00` });
     const to = new Date(tomorrow()); to.setDate(to.getDate() + 2);
     const all = call("GET", "/agenda", {}, { from: day, to: ymd(to) });
-    expect(all.body.items.filter((o: any) => o.title === "vitaminas")).toHaveLength(3);
-    expect(all.body.items.filter((o: any) => o.title === "Junta")).toHaveLength(1);
+    expect(all.body.items.filter((item: any) => item.title === "vitaminas")).toHaveLength(3);
+    expect(all.body.items.filter((item: any) => item.title === "Junta")).toHaveLength(1);
     // Owner "david" sees the house-wide Junta but not Ana's vitamins.
     const mine = call("GET", "/events", {}, { from: day, to: ymd(to), owner: "david" });
     expect(mine.body.ok).toBe(true);
-    expect(mine.body.events.map((e: any) => e.title)).toEqual(["Junta"]);
+    expect(mine.body.events.map((event: any) => event.title)).toEqual(["Junta"]);
     expect(mine.body.sources[0]).toMatchObject({ kind: "personal", writable: true });
   });
 
@@ -149,7 +149,7 @@ describe("GET /agenda + GET /events", () => {
     const far = new Date(); far.setDate(far.getDate() + 20);
     call("POST", "/agenda", { kind: "event", title: "lejos", start: `${ymd(far)}T09:00` });
     call("POST", "/agenda", { kind: "event", title: "cerca", start: `${ymd(tomorrow())}T09:00` });
-    expect(call("GET", "/events").body.events.map((e: any) => e.title)).toEqual(["cerca"]);
+    expect(call("GET", "/events").body.events.map((event: any) => event.title)).toEqual(["cerca"]);
     expect(call("GET", "/agenda", {}, { from: "nope" }).statusCode).toBe(400);
   });
 });
@@ -182,8 +182,8 @@ describe("scheduler integration", () => {
     const res = call("POST", "/agenda", { kind: "event", title: "Yoga", start: start.toISOString(), remind_min: 15, recurrence: "daily" });
     const id = res.body.item.id;
     const before = AgendaDB.get(id)!;
-    const fired = fireDue(new Date(), (t) => spoken.push(t), AgendaDB);
-    expect(fired.map((r) => r.id)).toContain(id);
+    const fired = fireDue(new Date(), (text) => spoken.push(text), AgendaDB);
+    expect(fired.map((row) => row.id)).toContain(id);
     expect(spoken[0]).toMatch(/^Recordatorio: Yoga en (9|10) minutos\.$/);
     const after = AgendaDB.get(id)!;
     expect(after.status).toBe("pending");
@@ -191,14 +191,14 @@ describe("scheduler integration", () => {
     expect(changes).toContain("fire");
     // A second tick doesn't re-announce tomorrow's occurrence.
     spoken.length = 0;
-    fireDue(new Date(), (t) => spoken.push(t), AgendaDB);
+    fireDue(new Date(), (text) => spoken.push(text), AgendaDB);
     expect(spoken).toEqual([]);
   });
 
   it("a one-shot reminder retires after firing and leaves the agenda's future", () => {
     const spoken: string[] = [];
     const res = call("POST", "/agenda", { kind: "reminder", message: "llamar a mamá", start: new Date(Date.now() - 1000).toISOString() });
-    fireDue(new Date(), (t) => spoken.push(t), AgendaDB);
+    fireDue(new Date(), (text) => spoken.push(text), AgendaDB);
     expect(spoken).toEqual(["llamar a mamá"]);
     expect(AgendaDB.get(res.body.item.id)!.status).toBe("fired");
   });

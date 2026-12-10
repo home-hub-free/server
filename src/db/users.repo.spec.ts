@@ -6,17 +6,17 @@ import { verifyPassword } from "../auth/passwords";
 
 describe("UsersRepo + sessions", () => {
   it("creates a user, slugifies the id, and hides the hash", () => {
-    const u = usersRepo.create({
+    const user = usersRepo.create({
       username: "David M",
       password: "hunter2",
       prefs: { nickname: "D" },
     });
-    expect(u.id).toBe("david-m");
-    expect(u.username).toBe("David M");
-    expect(u.displayName).toBe("David M");
-    expect(u.prefs).toEqual({ nickname: "D" });
+    expect(user.id).toBe("david-m");
+    expect(user.username).toBe("David M");
+    expect(user.displayName).toBe("David M");
+    expect(user.prefs).toEqual({ nickname: "D" });
     // PublicUser never carries the password hash.
-    expect((u as any).pass_hash).toBeUndefined();
+    expect((user as any).pass_hash).toBeUndefined();
   });
 
   it("stores a verifiable scrypt hash, not plaintext", () => {
@@ -28,9 +28,9 @@ describe("UsersRepo + sessions", () => {
   });
 
   it("mints a session that resolves to the owning user, then revokes it", () => {
-    const u = usersRepo.create({ username: "bob", password: "pw" });
-    const token = usersRepo.createSession(u.id);
-    expect(usersRepo.resolveSession(token)?.id).toBe(u.id);
+    const user = usersRepo.create({ username: "bob", password: "pw" });
+    const token = usersRepo.createSession(user.id);
+    expect(usersRepo.resolveSession(token)?.id).toBe(user.id);
     usersRepo.deleteSession(token);
     expect(usersRepo.resolveSession(token)).toBeUndefined();
   });
@@ -41,28 +41,28 @@ describe("UsersRepo + sessions", () => {
   });
 
   it("updates prefs and display name without touching the password", () => {
-    const u = usersRepo.create({ username: "carol", password: "pw" });
-    usersRepo.updatePrefs(u.id, { nickname: "C" });
-    usersRepo.updateDisplayName(u.id, "Carol B");
-    const after = usersRepo.getById(u.id)!;
+    const user = usersRepo.create({ username: "carol", password: "pw" });
+    usersRepo.updatePrefs(user.id, { nickname: "C" });
+    usersRepo.updateDisplayName(user.id, "Carol B");
+    const after = usersRepo.getById(user.id)!;
     expect(after.prefs).toEqual({ nickname: "C" });
     expect(after.displayName).toBe("Carol B");
     expect(verifyPassword("pw", usersRepo.getRowByUsername("carol")!.pass_hash)).toBe(true);
   });
 
   it("setPassword replaces the hash", () => {
-    const u = usersRepo.create({ username: "dave", password: "old" });
-    usersRepo.setPassword(u.id, "new");
+    const user = usersRepo.create({ username: "dave", password: "old" });
+    usersRepo.setPassword(user.id, "new");
     const row = usersRepo.getRowByUsername("dave")!;
     expect(verifyPassword("old", row.pass_hash)).toBe(false);
     expect(verifyPassword("new", row.pass_hash)).toBe(true);
   });
 
   it("cascades sessions away when a user is removed", () => {
-    const u = usersRepo.create({ username: "erin", password: "pw" });
-    const token = usersRepo.createSession(u.id);
-    usersRepo.remove(u.id);
-    expect(usersRepo.getById(u.id)).toBeUndefined();
+    const user = usersRepo.create({ username: "erin", password: "pw" });
+    const token = usersRepo.createSession(user.id);
+    usersRepo.remove(user.id);
+    expect(usersRepo.getById(user.id)).toBeUndefined();
     expect(usersRepo.resolveSession(token)).toBeUndefined();
   });
 

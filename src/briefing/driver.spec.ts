@@ -4,13 +4,13 @@ import type { RoomDigest } from "../ambient/room-digest";
 import { confidentZone, decideBrief, localDateKey, runBriefTick, BriefTickDeps, LatchStore } from "./driver";
 import type { BriefFetchers } from "./assemble";
 
-const userOf = (o: Partial<PublicUser> = {}): PublicUser => ({
+const userOf = (overrides: Partial<PublicUser> = {}): PublicUser => ({
   id: "david",
   username: "david",
   displayName: "David",
   prefs: {},
   createdAt: "x",
-  ...o,
+  ...overrides,
 });
 
 const room = (zone: string, people: RoomDigest["people"], count?: number): RoomDigest => ({
@@ -29,8 +29,8 @@ const davidIn = (zone: string, over: Partial<NonNullable<RoomDigest["people"]>[n
 const at = (hm: string): Date => new Date(`2026-07-02T${hm}:00`);
 
 const memLatch = (): LatchStore => {
-  const m = new Map<string, string>();
-  return { get: (id) => m.get(id), set: (id, d) => m.set(id, d) };
+  const latches = new Map<string, string>();
+  return { get: (id) => latches.get(id), set: (id, day) => latches.set(id, day) };
 };
 
 describe("confidentZone (§3.6 confidence gate)", () => {
@@ -79,24 +79,24 @@ describe("decideBrief", () => {
   // T0 defer-while-passing (VISION_CONTEXT_TIERS_PLAN §2): the rushing-past fix.
   describe("activity gate", () => {
     const inKitchen = (over: Partial<NonNullable<RoomDigest["people"]>[number]>, activity?: string) => {
-      const r = davidIn("cocina", over);
-      if (activity) r.activity = activity;
-      return { cocina: r };
+      const scene = davidIn("cocina", over);
+      if (activity) scene.activity = activity;
+      return { cocina: scene };
     };
 
     it("defers while the zone reads passing — and does NOT deliver", () => {
-      const d = decideBrief(userOf(), inKitchen({ dwellS: 90, moving: true }, "passing"), at("07:15"), undefined);
-      expect(d).toEqual({ action: "defer", zone: "cocina", activity: "passing", dwellS: 90 });
+      const decision = decideBrief(userOf(), inKitchen({ dwellS: 90, moving: true }, "passing"), at("07:15"), undefined);
+      expect(decision).toEqual({ action: "defer", zone: "cocina", activity: "passing", dwellS: 90 });
     });
 
     it("defers under briefMinDwellS even when the zone is not passing", () => {
-      const d = decideBrief(userOf(), inKitchen({ dwellS: 30 }, "lingering"), at("07:15"), undefined);
-      expect(d.action).toBe("defer");
+      const decision = decideBrief(userOf(), inKitchen({ dwellS: 30 }, "lingering"), at("07:15"), undefined);
+      expect(decision.action).toBe("defer");
     });
 
     it("delivers once settled past the dwell bar, carrying the activity snapshot", () => {
-      const d = decideBrief(userOf(), inKitchen({ dwellS: 120 }, "settled+standing"), at("07:15"), undefined);
-      expect(d).toEqual({
+      const decision = decideBrief(userOf(), inKitchen({ dwellS: 120 }, "settled+standing"), at("07:15"), undefined);
+      expect(decision).toEqual({
         action: "deliver", zone: "cocina", shared: false, activity: "settled+standing", dwellS: 120,
       });
     });
@@ -116,13 +116,13 @@ describe("runBriefTick — defer does not latch", () => {
   it("a passing sighting is re-evaluated next tick and delivers once settled", async () => {
     const spoken: Array<{ text: string; zone?: string | null }> = [];
     let dwell = 5;
-    const m = new Map<string, string>();
+    const latches = new Map<string, string>();
     const deps: BriefTickDeps = {
       users: () => [userOf()],
       rooms: () => {
-        const r = davidIn("cocina", { dwellS: dwell });
-        r.activity = dwell < 45 ? "passing" : "settled";
-        return { cocina: r };
+        const scene = davidIn("cocina", { dwellS: dwell });
+        scene.activity = dwell < 45 ? "passing" : "settled";
+        return { cocina: scene };
       },
       announce: (text, zone) => spoken.push({ text, zone }),
       quietNote: () => {},
@@ -131,15 +131,15 @@ describe("runBriefTick — defer does not latch", () => {
         calendarEvents: async () => [{ title: "Dentista", start: "2026-07-02T09:00" }],
         weather: async () => null,
       },
-      latch: { get: (id) => m.get(id), set: (id, d) => m.set(id, d) },
+      latch: { get: (id) => latches.get(id), set: (id, day) => latches.set(id, day) },
     };
     await runBriefTick(at("07:15"), deps);
     expect(spoken).toHaveLength(0);
-    expect(m.get("david")).toBeUndefined(); // deferred, NOT latched
+    expect(latches.get("david")).toBeUndefined(); // deferred, NOT latched
     dwell = 200; // settled by the next tick
     await runBriefTick(at("07:16"), deps);
     expect(spoken).toHaveLength(1);
-    expect(m.get("david")).toBe("2026-07-02");
+    expect(latches.get("david")).toBe("2026-07-02");
   });
 });
 

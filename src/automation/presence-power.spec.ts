@@ -3,7 +3,7 @@
 // satellite ever get pushed. Mock the three seams (axios, the node registry,
 // the presence fusion) so the watcher runs in isolation with fake timers.
 const axiosGet = jest.fn((..._a: any[]) => Promise.resolve({ data: {} }));
-jest.mock("axios", () => ({ get: (...a: any[]) => (axiosGet as any)(...a) }));
+jest.mock("axios", () => ({ get: (...args: any[]) => (axiosGet as any)(...args) }));
 
 const satellites: any[] = [];
 jest.mock("../handlers/node.handler", () => ({
@@ -25,9 +25,9 @@ const GRACE_MS = 10 * 60 * 1000; // SAT_ECO_GRACE_MIN default
 
 const sat = (zone: string, ip = "10.0.0.9") => ({ category: "voice-satellite", zone, ip });
 const zone = (name: string, occupied: boolean) => ({ zone: name, occupied, sensors: [] });
-const pir = (z: string) => ({ category: "presence", zone: z }) as any;
+const pir = (room: string) => ({ category: "presence", zone: room }) as any;
 
-const pushed = () => axiosGet.mock.calls.map((c: any[]) => c[0]);
+const pushed = () => axiosGet.mock.calls.map((call: any[]) => call[0]);
 
 beforeEach(() => {
   // doNotFake performance: sinon@9 can't hijack Node's read-only global.performance

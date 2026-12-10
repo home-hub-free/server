@@ -55,16 +55,16 @@ describe("parseDynamicEffect", () => {
   });
 
   it("decodes form-encoded scalar values via the injected decoder", () => {
-    const parse = (v: any) => (typeof v === "string" ? JSON.parse(v) : v);
+    const parse = (value: any) => (typeof value === "string" ? JSON.parse(value) : value);
     const raw = {
       trigger: { source: "time", at: "23:00" },
       arms: [{ when: [{ kind: "dow", days: ["1", "2"] }], set: { nodeId: "lamp", channel: "brightness", value: "20" } }],
     };
-    const e = parseDynamicEffect(raw, parse);
-    expect(e.trigger).toEqual({ source: "time", at: "23:00" });
-    expect(e.arms[0].set.value).toBe(20);
-    expect(e.arms[0].when).toEqual([{ kind: "dow", days: [1, 2] }]);
-    expect(e.enabled).toBe(true); // default
+    const parsed = parseDynamicEffect(raw, parse);
+    expect(parsed.trigger).toEqual({ source: "time", at: "23:00" });
+    expect(parsed.arms[0].set.value).toBe(20);
+    expect(parsed.arms[0].when).toEqual([{ kind: "dow", days: [1, 2] }]);
+    expect(parsed.enabled).toBe(true); // default
   });
 
   it("parses sensor/state conditions with operators", () => {
@@ -81,9 +81,9 @@ describe("parseDynamicEffect", () => {
       ],
       enabled: false,
     };
-    const e = parseDynamicEffect(raw);
-    expect(e.enabled).toBe(false);
-    expect(e.arms[0].when).toEqual([
+    const parsed = parseDynamicEffect(raw);
+    expect(parsed.enabled).toBe(false);
+    expect(parsed.arms[0].when).toEqual([
       { kind: "state", nodeId: "door", channel: "power", op: "eq", value: true },
       { kind: "sensor", nodeId: "th", channel: "temperature", op: "gt", value: 28 },
     ]);

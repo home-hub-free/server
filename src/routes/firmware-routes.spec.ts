@@ -13,27 +13,27 @@ import os from "os";
 import path from "path";
 
 const logSpy = jest.fn();
-jest.mock("../logger", () => ({ log: (...a: any[]) => logSpy(...a), EVENT_TYPES: { error: "[ERROR]" } }));
+jest.mock("../logger", () => ({ log: (...args: any[]) => logSpy(...args), EVENT_TYPES: { error: "[ERROR]" } }));
 
 const roster: Record<string, { ip?: string }> = {};
 jest.mock("../handlers/node.handler", () => ({
   findNode: (id: string) => roster[id],
-  pullIpFromAddress: (a: string) => a.split(":").pop(),
+  pullIpFromAddress: (address: string) => address.split(":").pop(),
 }));
 
 import { initFirmwareRoutes, imageChip } from "./firmware-routes";
 
 type Handler = (req: any, res: any) => any;
 const handlers: Record<string, Handler> = {};
-const fakeApp: any = { get: (p: string, h: Handler) => (handlers[`GET ${p}`] = h) };
+const fakeApp: any = { get: (path: string, routeHandler: Handler) => (handlers[`GET ${path}`] = routeHandler) };
 initFirmwareRoutes(fakeApp);
 
 function fakeRes() {
   const res: any = { statusCode: 200, headers: {} };
-  res.status = (s: number) => ((res.statusCode = s), res);
-  res.send = (b: any) => ((res.body = b), res);
+  res.status = (status: number) => ((res.statusCode = status), res);
+  res.send = (body: any) => ((res.body = body), res);
   res.end = () => res;
-  res.setHeader = (k: string, v: any) => (res.headers[k] = v);
+  res.setHeader = (key: string, value: any) => (res.headers[key] = value);
   return res;
 }
 
@@ -49,19 +49,19 @@ function get(category: string, opts: { chip?: string; esp8266?: string; esp32?: 
 
 // Minimal images: an ESP-IDF header (magic, wp_pin 0xEE, chip_id) or an ESP8266 one.
 function idfImage(chipId: number, tag: string): Buffer {
-  const b = Buffer.alloc(64);
-  b[0] = 0xe9;
-  b[8] = 0xee;
-  b.writeUInt16LE(chipId, 12);
-  b.write(tag, 24);
-  return b;
+  const buffer = Buffer.alloc(64);
+  buffer[0] = 0xe9;
+  buffer[8] = 0xee;
+  buffer.writeUInt16LE(chipId, 12);
+  buffer.write(tag, 24);
+  return buffer;
 }
 function esp8266Image(tag: string): Buffer {
-  const b = Buffer.alloc(64);
-  b[0] = 0xe9;
-  b.write("\x00\xf0\x10\x40", 8, "latin1");
-  b.write(tag, 24);
-  return b;
+  const buffer = Buffer.alloc(64);
+  buffer[0] = 0xe9;
+  buffer.write("\x00\xf0\x10\x40", 8, "latin1");
+  buffer.write(tag, 24);
+  return buffer;
 }
 
 let store: string;
@@ -69,8 +69,8 @@ function stage(rel: string, bin: Buffer) {
   fs.mkdirSync(path.join(store, path.dirname(rel)), { recursive: true });
   fs.writeFileSync(path.join(store, rel), bin);
 }
-function manifest(m: Record<string, string>) {
-  fs.writeFileSync(path.join(store, "manifest.json"), JSON.stringify(m));
+function manifest(entries: Record<string, string>) {
+  fs.writeFileSync(path.join(store, "manifest.json"), JSON.stringify(entries));
 }
 const tagOf = (res: any) => (Buffer.isBuffer(res.body) ? res.body.subarray(24).toString().replace(/\0+$/, "") : null);
 
@@ -173,9 +173,9 @@ describe("GET /firmware/:category — per chip", () => {
 });
 
 describe("GET /firmware/:category — a trial build for one unit", () => {
-  const trials = (t: any) => fs.writeFileSync(path.join(store, "trials.json"), JSON.stringify(t));
+  const trials = (content: any) => fs.writeFileSync(path.join(store, "trials.json"), JSON.stringify(content));
   beforeEach(() => {
-    for (const k of Object.keys(roster)) delete roster[k];
+    for (const key of Object.keys(roster)) delete roster[key];
     roster["aa11"] = { ip: "192.168.1.94" };
     roster["bb22"] = { ip: "192.168.1.253" };
     stage("voice-satellite/esp32s3/firmware.bin", idfImage(9, "fleet"));

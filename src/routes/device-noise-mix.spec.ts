@@ -23,7 +23,7 @@ const axiosGet = jest.fn((..._a: any[]) => Promise.resolve({ data: {} }));
 jest.mock("axios", () => ({ __esModule: true, default: { get: (url: string) => axiosGet(url) } }));
 const scheduleVolumeAnnounce = jest.fn();
 jest.mock("../automation/volume-announce", () => ({
-  scheduleVolumeAnnounce: (...a: any[]) => scheduleVolumeAnnounce(...a),
+  scheduleVolumeAnnounce: (...args: any[]) => scheduleVolumeAnnounce(...args),
 }));
 
 import { initDeviceRoutes } from "./device-routes";
@@ -33,15 +33,15 @@ import { Node } from "../classes/node.class";
 type Handler = (req: any, res: any) => any;
 const handlers: Record<string, Handler> = {};
 const fakeApp: any = {
-  get: (path: string, ...h: Handler[]) => (handlers[`GET ${path}`] = h[h.length - 1]),
-  post: (path: string, ...h: Handler[]) => (handlers[`POST ${path}`] = h[h.length - 1]),
+  get: (path: string, ...chain: Handler[]) => (handlers[`GET ${path}`] = chain[chain.length - 1]),
+  post: (path: string, ...chain: Handler[]) => (handlers[`POST ${path}`] = chain[chain.length - 1]),
 };
 initDeviceRoutes(fakeApp);
 
 function fakeRes() {
   const res: any = { statusCode: 200 };
-  res.status = (s: number) => ((res.statusCode = s), res);
-  res.send = (b: any) => ((res.body = b), res);
+  res.status = (status: number) => ((res.statusCode = status), res);
+  res.send = (body: any) => ((res.body = body), res);
   return res;
 }
 
@@ -60,10 +60,10 @@ const FULL_LAYERS = [
  * assigned AFTER construction (no actuation on build — precision category, same
  * as node.volume-announce.spec.ts's helper). */
 function satellite(id = "sat1"): Node {
-  const n = new Node(id, "voice-satellite");
-  (n as any).ip = "10.0.0.20";
-  n.zone = "bebe";
-  n.value = {
+  const node = new Node(id, "voice-satellite");
+  (node as any).ip = "10.0.0.20";
+  node.zone = "bebe";
+  node.value = {
     volume: 55,
     mic: true,
     eco: true,
@@ -73,8 +73,8 @@ function satellite(id = "sat1"): Node {
     noiseTimerMin: 0,
     noiseLayers: FULL_LAYERS,
   };
-  nodes.push(n);
-  return n;
+  nodes.push(node);
+  return node;
 }
 
 async function mixWrite(body: any) {

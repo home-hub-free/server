@@ -27,8 +27,8 @@ describe("device self-report ingestion meta", () => {
   });
 
   it("treats every closed-loop category consistently", () => {
-    for (const c of CLOSED_LOOP_CATEGORIES) {
-      expect(deviceSelfReportMeta(c)).toEqual({ coveredByEffect: true });
+    for (const category of CLOSED_LOOP_CATEGORIES) {
+      expect(deviceSelfReportMeta(category)).toEqual({ coveredByEffect: true });
     }
   });
 });

@@ -10,9 +10,9 @@ import { speakGain } from "./speak-gain";
 // Built from setHours (local time), matching how dayPart() reads the clock — avoids relying on
 // ISO-string timezone-parsing semantics that could vary between the test box and CI.
 function atHour(hour: number): number {
-  const d = new Date();
-  d.setHours(hour, 0, 0, 0);
-  return d.getTime();
+  const date = new Date();
+  date.setHours(hour, 0, 0, 0);
+  return date.getTime();
 }
 const NOON = atHour(12); // afternoon — dayPart !== "night"
 const MIDNIGHT = atHour(2); // night
@@ -38,16 +38,16 @@ describe("speakGain — no data", () => {
 describe("speakGain — curve", () => {
   it("a quiet room gains below 1.0", () => {
     recordAmbient({ zone: "sala", noiseLevel: 0.02 }, NOON);
-    const r = speakGain("sala", NOON);
-    expect(r.gain).toBeLessThan(1.0);
-    expect(r.basis).toBe("curve");
+    const result = speakGain("sala", NOON);
+    expect(result.gain).toBeLessThan(1.0);
+    expect(result.basis).toBe("curve");
   });
 
   it("a loud room clamps at the configured max", () => {
     recordAmbient({ zone: "sala", noiseLevel: 0.9 }, NOON);
-    const r = speakGain("sala", NOON);
-    expect(r.gain).toBe(1.8); // default SPEAK_GAIN_MAX
-    expect(r.basis).toBe("curve");
+    const result = speakGain("sala", NOON);
+    expect(result.gain).toBe(1.8); // default SPEAK_GAIN_MAX
+    expect(result.basis).toBe("curve");
   });
 });
 
@@ -66,7 +66,7 @@ describe("speakGain — night cap", () => {
 describe("speakGain — env overrides", () => {
   const KEYS = ["SPEAK_GAIN_MIN", "SPEAK_GAIN_MAX"];
   afterEach(() => {
-    for (const k of KEYS) delete process.env[k];
+    for (const key of KEYS) delete process.env[key];
   });
 
   it("a lower SPEAK_GAIN_MAX clamps a loud room tighter than the default", () => {

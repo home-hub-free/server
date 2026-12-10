@@ -58,7 +58,7 @@ describe("ingestion envelope — honest provenance + reaction hints", () => {
   });
 
   const channelPayloads = (channel: string) =>
-    published.filter((p) => p.topic.endsWith(`/${channel}`)).map((p) => p.payload);
+    published.filter((payload) => payload.topic.endsWith(`/${channel}`)).map((payload) => payload.payload);
 
   it("a covered trigger keeps source:device and adds coveredByEffect:true", () => {
     ingestion.emitSensorEvent(
@@ -69,10 +69,10 @@ describe("ingestion envelope — honest provenance + reaction hints", () => {
 
     const presence = channelPayloads("presence");
     expect(presence.length).toBeGreaterThan(0);
-    for (const p of presence) {
-      expect(p.source).toBe("device"); // NOT relabelled to "automation"
-      expect(p.coveredByEffect).toBe(true);
-      expect(p.causedBy).toBeUndefined();
+    for (const payload of presence) {
+      expect(payload.source).toBe("device"); // NOT relabelled to "automation"
+      expect(payload.coveredByEffect).toBe(true);
+      expect(payload.causedBy).toBeUndefined();
     }
   });
 
@@ -81,9 +81,9 @@ describe("ingestion envelope — honest provenance + reaction hints", () => {
       { id: "pir-sala", sensorType: "presence", zone: "sala", value: true },
       "device",
     );
-    for (const p of channelPayloads("presence")) {
-      expect(p.source).toBe("device");
-      expect(p.coveredByEffect).toBeUndefined();
+    for (const payload of channelPayloads("presence")) {
+      expect(payload.source).toBe("device");
+      expect(payload.coveredByEffect).toBeUndefined();
     }
   });
 
@@ -95,9 +95,9 @@ describe("ingestion envelope — honest provenance + reaction hints", () => {
     );
     const presence = channelPayloads("presence");
     expect(presence.length).toBeGreaterThan(0);
-    for (const p of presence) {
-      expect(p.source).toBe("device"); // an observation, never automation/llm
-      expect(p.identity).toEqual({
+    for (const payload of presence) {
+      expect(payload.source).toBe("device"); // an observation, never automation/llm
+      expect(payload.identity).toEqual({
         id: "u_david",
         name: "David",
         class: "household",
@@ -118,9 +118,9 @@ describe("ingestion envelope — honest provenance + reaction hints", () => {
 
     const power = channelPayloads("power");
     expect(power.length).toBeGreaterThan(0);
-    for (const p of power) {
-      expect(p.source).toBe("dashboard");
-      expect(p.actor).toEqual({ id: "u_david", name: "David" });
+    for (const payload of power) {
+      expect(payload.source).toBe("dashboard");
+      expect(payload.actor).toEqual({ id: "u_david", name: "David" });
     }
   });
 
@@ -129,8 +129,8 @@ describe("ingestion envelope — honest provenance + reaction hints", () => {
       { id: "light-sala", deviceCategory: "light", zone: "sala", value: true },
       "device",
     );
-    for (const p of channelPayloads("power")) {
-      expect(p.actor).toBeUndefined();
+    for (const payload of channelPayloads("power")) {
+      expect(payload.actor).toBeUndefined();
     }
   });
 
@@ -145,9 +145,9 @@ describe("ingestion envelope — honest provenance + reaction hints", () => {
 
     const state = channelPayloads("state");
     expect(state.length).toBeGreaterThan(0);
-    for (const p of state) {
-      expect(p.deviceCategory).toBe("voice-satellite");
-      expect(p.source).toBe("device"); // category is additive; provenance untouched
+    for (const payload of state) {
+      expect(payload.deviceCategory).toBe("voice-satellite");
+      expect(payload.source).toBe("device"); // category is additive; provenance untouched
     }
   });
 
@@ -156,8 +156,8 @@ describe("ingestion envelope — honest provenance + reaction hints", () => {
       { id: "pir-sala", sensorType: "presence", zone: "sala", value: true },
       "device",
     );
-    for (const p of channelPayloads("sensor")) {
-      expect(p.deviceCategory).toBeUndefined();
+    for (const payload of channelPayloads("sensor")) {
+      expect(payload.deviceCategory).toBeUndefined();
     }
   });
 
@@ -170,10 +170,10 @@ describe("ingestion envelope — honest provenance + reaction hints", () => {
 
     const power = channelPayloads("power");
     expect(power.length).toBeGreaterThan(0);
-    for (const p of power) {
-      expect(p.source).toBe("automation");
-      expect(p.causedBy).toEqual({ nodeId: "pir-sala", channel: "presence", correlationId: "corr-1" });
-      expect(p.coveredByEffect).toBeUndefined();
+    for (const payload of power) {
+      expect(payload.source).toBe("automation");
+      expect(payload.causedBy).toEqual({ nodeId: "pir-sala", channel: "presence", correlationId: "corr-1" });
+      expect(payload.coveredByEffect).toBeUndefined();
     }
   });
 });

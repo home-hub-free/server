@@ -29,7 +29,7 @@ function call(method: string, path: string, body?: any, headers: Record<string, 
   return new Promise((resolve, reject) => {
     const data = body === undefined ? undefined : JSON.stringify(body);
     const req = http.request(base + path, { method, headers: { "content-type": "application/json", ...headers } }, (res) => {
-      let raw = ""; res.on("data", (c) => (raw += c)); res.on("end", () => resolve({ status: res.statusCode || 0, json: raw ? JSON.parse(raw) : null }));
+      let raw = ""; res.on("data", (chunk) => (raw += chunk)); res.on("end", () => resolve({ status: res.statusCode || 0, json: raw ? JSON.parse(raw) : null }));
     });
     req.on("error", reject); if (data) req.write(data); req.end();
   });
@@ -47,7 +47,7 @@ beforeAll((done) => {
 });
 afterAll((done) => { server.close(done); });
 beforeEach(() => {
-  for (const t of ["pattern_predictions", "patterns", "effects", "timers", "nodes", "users"]) db.exec(`DELETE FROM ${t}`);
+  for (const table of ["pattern_predictions", "patterns", "effects", "timers", "nodes", "users"]) db.exec(`DELETE FROM ${table}`);
   db.prepare("INSERT INTO nodes (id, data) VALUES ('lamp', ?)").run(JSON.stringify({ name: "Lampara", zone: "sala" }));
   db.prepare("INSERT INTO users (id, username, display_name, pass_hash) VALUES ('david', 'david', 'David', 'x')").run();
 });
@@ -77,12 +77,12 @@ describe("/patterns", () => {
   });
 
   it("scores outcomes, hides gone unless ?all=1", async () => {
-    const [a, b] = (await call("PUT", "/patterns", { patterns: [pat({ predict: "2026-12-07" }), pat({ thing: "node:fan:power:on", node: "fan" })] }, SVC)).json.ids;
-    await call("PUT", "/patterns", { patterns: [{ ...pat(), id: a }], outcomes: [{ id: a, day: "2026-12-07", hit: true }] }, SVC);
+    const [first, second] = (await call("PUT", "/patterns", { patterns: [pat({ predict: "2026-12-07" }), pat({ thing: "node:fan:power:on", node: "fan" })] }, SVC)).json.ids;
+    await call("PUT", "/patterns", { patterns: [{ ...pat(), id: first }], outcomes: [{ id: first, day: "2026-12-07", hit: true }] }, SVC);
     const got = (await call("GET", "/patterns", undefined, SVC)).json;
-    expect(got.patterns.map((p: any) => p.id)).toEqual([a]);
+    expect(got.patterns.map((pattern: any) => pattern.id)).toEqual([first]);
     expect(got.score).toEqual({ day: "2026-12-07", right: 1, of: 1 });
-    expect((await call("GET", "/patterns?all=1", undefined, SVC)).json.patterns.map((p: any) => p.id)).toEqual([a, b]);
+    expect((await call("GET", "/patterns?all=1", undefined, SVC)).json.patterns.map((pattern: any) => pattern.id)).toEqual([first, second]);
   });
 
   it("refuses a malformed body with 400", async () => {

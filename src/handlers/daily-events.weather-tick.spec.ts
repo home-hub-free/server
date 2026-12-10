@@ -47,7 +47,7 @@ afterEach(() => {
   process.off("unhandledRejection", onUnhandled);
 });
 
-const flush = () => new Promise<void>((r) => setImmediate(r));
+const flush = () => new Promise<void>((done) => setImmediate(done));
 
 describe("weatherTick", () => {
   it("absorbs a rejected forecast fetch: resolves, logs one text-only error, nothing escapes", async () => {
@@ -79,7 +79,7 @@ describe("the 30-minute interval (the actual crash site)", () => {
   it("keeps ticking across consecutive failures without an unhandled rejection", async () => {
     weatherImpl.mockRejectedValue(new Error("getaddrinfo ENOTFOUND api.open-meteo.com"));
 
-    for (let i = 0; i < 3; i++) {
+    for (let index = 0; index < 3; index++) {
       jest.advanceTimersByTime(THIRTY_MIN);
       await flush();
     }

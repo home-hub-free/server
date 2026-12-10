@@ -12,9 +12,9 @@ describe("voice presence store", () => {
   it("a voice is in one room: the newest clip moves the person", () => {
     recordVoice({ zone: "cocina", id: "ana", name: "Ana" }, 1000);
     recordVoice({ zone: "sala", id: "ana", name: "Ana" }, 2000);
-    const z = voiceByZone(3000);
-    expect(z.cocina).toBeUndefined();
-    expect(z.sala.map((p) => p.id)).toEqual(["ana"]);
+    const zones = voiceByZone(3000);
+    expect(zones.cocina).toBeUndefined();
+    expect(zones.sala.map((person) => person.id)).toEqual(["ana"]);
   });
 
   it("refuses a ping with no zone or no person", () => {

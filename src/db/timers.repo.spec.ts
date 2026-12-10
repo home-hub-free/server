@@ -10,46 +10,46 @@ function iso(offsetMs: number): string {
 
 describe("TimersRepo — timers & reminders", () => {
   it("creates a pending timer and surfaces it as active", () => {
-    const t = repo.create({ kind: "timer", message: "Ya está la pasta", fireAt: iso(60_000) });
-    expect(t.status).toBe("pending");
-    expect(t.id).toHaveLength(8);
-    expect(repo.active().some((r) => r.id === t.id)).toBe(true);
+    const timer = repo.create({ kind: "timer", message: "Ya está la pasta", fireAt: iso(60_000) });
+    expect(timer.status).toBe("pending");
+    expect(timer.id).toHaveLength(8);
+    expect(repo.active().some((row) => row.id === timer.id)).toBe(true);
   });
 
   it("due() returns only timers whose fire_at has passed", () => {
     const past = repo.create({ kind: "timer", message: "pasado", fireAt: iso(-1000) });
     const future = repo.create({ kind: "reminder", message: "futuro", fireAt: iso(60_000) });
     const due = repo.due(new Date().toISOString());
-    const ids = due.map((r) => r.id);
+    const ids = due.map((row) => row.id);
     expect(ids).toContain(past.id);
     expect(ids).not.toContain(future.id);
   });
 
   it("markFired removes a timer from due() and active()", () => {
-    const t = repo.create({ kind: "timer", message: "x", fireAt: iso(-1000) });
-    repo.markFired(t.id);
-    expect(repo.get(t.id)!.status).toBe("fired");
-    expect(repo.due(new Date().toISOString()).some((r) => r.id === t.id)).toBe(false);
-    expect(repo.active().some((r) => r.id === t.id)).toBe(false);
+    const timer = repo.create({ kind: "timer", message: "x", fireAt: iso(-1000) });
+    repo.markFired(timer.id);
+    expect(repo.get(timer.id)!.status).toBe("fired");
+    expect(repo.due(new Date().toISOString()).some((row) => row.id === timer.id)).toBe(false);
+    expect(repo.active().some((row) => row.id === timer.id)).toBe(false);
   });
 
   it("cancel marks a pending timer cancelled; cancelling an unknown id is a no-op", () => {
-    const t = repo.create({ kind: "timer", message: "x", fireAt: iso(60_000) });
-    expect(repo.cancel(t.id)!.status).toBe("cancelled");
+    const timer = repo.create({ kind: "timer", message: "x", fireAt: iso(60_000) });
+    expect(repo.cancel(timer.id)!.status).toBe("cancelled");
     expect(repo.cancel("deadbeef")).toBeUndefined();
     // already-cancelled can't be cancelled again
-    expect(repo.cancel(t.id)).toBeUndefined();
+    expect(repo.cancel(timer.id)).toBeUndefined();
   });
 });
 
 describe("TimersRepo — stopwatch / time-tracking", () => {
   it("starts running, finds by label, and stops with elapsed", () => {
-    const s = repo.create({ kind: "stopwatch", label: "cocinar" });
-    expect(s.status).toBe("running");
-    expect(s.fire_at).toBeNull();
-    expect(repo.findRunning("cocinar")!.id).toBe(s.id);
+    const stopwatch = repo.create({ kind: "stopwatch", label: "cocinar" });
+    expect(stopwatch.status).toBe("running");
+    expect(stopwatch.fire_at).toBeNull();
+    expect(repo.findRunning("cocinar")!.id).toBe(stopwatch.id);
 
-    const stopped = repo.stop(s.id, iso(0));
+    const stopped = repo.stop(stopwatch.id, iso(0));
     expect(stopped!.status).toBe("stopped");
     expect(stopped!.stopped_at).not.toBeNull();
     expect(repo.findRunning("cocinar")).toBeUndefined();

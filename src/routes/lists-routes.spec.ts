@@ -11,14 +11,14 @@ import { initListsRoutes } from "./lists-routes";
 
 type Handler = (req: any, res: any) => void;
 const handlers: Record<string, Handler> = {};
-const reg = (method: string) => (path: string, a: any, b?: any) => { handlers[`${method} ${path}`] = b ?? a; };
+const reg = (method: string) => (path: string, first: any, second?: any) => { handlers[`${method} ${path}`] = second ?? first; };
 const fakeApp: any = { get: reg("GET"), post: reg("POST"), patch: reg("PATCH"), put: reg("PUT"), delete: reg("DELETE") };
 initListsRoutes(fakeApp);
 
 function call(key: string, req: any = {}) {
   const res: any = { statusCode: 200 };
-  res.status = (s: number) => ((res.statusCode = s), res);
-  res.json = (b: any) => ((res.body = b), res);
+  res.status = (status: number) => ((res.statusCode = status), res);
+  res.json = (body: any) => ((res.body = body), res);
   handlers[key]({ body: {}, params: {}, query: {}, ...req }, res);
   return res;
 }
@@ -26,29 +26,29 @@ function call(key: string, req: any = {}) {
 describe("/lists", () => {
   it("adding an item creates the list, and items keep their order", () => {
     expect(call("POST /lists/items", { body: { list: "Súper", text: "leche" } }).body.ok).toBe(true);
-    const r = call("POST /lists/items", { body: { list: "super", text: "huevos" } });
-    expect(r.body.list.id).toBe("super");
-    expect(r.body.list.name).toBe("Súper");
-    expect(r.body.list.items.map((i: any) => i.text)).toEqual(["leche", "huevos"]);
+    const result = call("POST /lists/items", { body: { list: "super", text: "huevos" } });
+    expect(result.body.list.id).toBe("super");
+    expect(result.body.list.name).toBe("Súper");
+    expect(result.body.list.items.map((item: any) => item.text)).toEqual(["leche", "huevos"]);
   });
 
   it("makes an empty list by name, and making it again changes nothing", () => {
-    const r = call("POST /lists", { body: { name: "Ferretería" } });
-    expect(r.body.list).toMatchObject({ id: "ferreteria", name: "Ferretería", items: [] });
+    const result = call("POST /lists", { body: { name: "Ferretería" } });
+    expect(result.body.list).toMatchObject({ id: "ferreteria", name: "Ferretería", items: [] });
     expect(call("POST /lists", { body: { name: "ferreteria" } }).body.list.name).toBe("Ferretería");
     expect(call("POST /lists", { body: { name: "" } }).statusCode).toBe(400);
   });
 
   it("finds a list by name or slug, and lists every list", () => {
     expect(call("GET /lists/:id", { params: { id: "Súper" } }).body.list.items).toHaveLength(2);
-    expect(call("GET /lists").body.lists.map((l: any) => l.id)).toContain("super");
+    expect(call("GET /lists").body.lists.map((list: any) => list.id)).toContain("super");
     expect(call("GET /lists/:id", { params: { id: "nada" } }).statusCode).toBe(404);
   });
 
   it("removes one item, clears a list, deletes a list", () => {
     const list = call("GET /lists/:id", { params: { id: "super" } }).body.list;
     expect(call("DELETE /lists/items/:itemId", { params: { itemId: String(list.items[0].id) } }).body.ok).toBe(true);
-    expect(call("GET /lists/:id", { params: { id: "super" } }).body.list.items.map((i: any) => i.text)).toEqual(["huevos"]);
+    expect(call("GET /lists/:id", { params: { id: "super" } }).body.list.items.map((item: any) => item.text)).toEqual(["huevos"]);
     expect(call("DELETE /lists/:id/items", { params: { id: "super" } }).body.removed).toBe(1);
     expect(call("DELETE /lists/:id", { params: { id: "super" } }).body.ok).toBe(true);
     expect(call("GET /lists/:id", { params: { id: "super" } }).statusCode).toBe(404);
@@ -64,9 +64,9 @@ describe("/lists", () => {
     call("DELETE /lists/items/:itemId", { params: { itemId: String(toppers) }, query: { how: "undone" } });  // a mistaken yes taken back
     call("DELETE /lists/items/:itemId", { params: { itemId: String(bread) } });                             // taken off by voice
     call("DELETE /lists/:id/items", { params: { id: "mandado" } });
-    const h = call("GET /lists/history", { query: { list: "Mandado" } }).body.history;
-    expect(h.map((r: any) => [r.text, r.addedBy, r.removedHow])).toEqual([["leche", "ana", "done"], ["toppers", "offer", "undone"], ["pan", "catalina", "removed"], ["huevo", "service", "cleared"]]);
-    expect(h.every((r: any) => r.listName === "mandado" && r.removedAt)).toBe(true);
+    const history = call("GET /lists/history", { query: { list: "Mandado" } }).body.history;
+    expect(history.map((row: any) => [row.text, row.addedBy, row.removedHow])).toEqual([["leche", "ana", "done"], ["toppers", "offer", "undone"], ["pan", "catalina", "removed"], ["huevo", "service", "cleared"]]);
+    expect(history.every((row: any) => row.listName === "mandado" && row.removedAt)).toBe(true);
     expect(call("GET /lists/history").body.history.length).toBeGreaterThanOrEqual(4);
   });
 

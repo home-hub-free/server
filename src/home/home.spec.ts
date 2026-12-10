@@ -79,15 +79,15 @@ describe("step", () => {
   const room = (people: any[]) => ({ cocina: { zone: "cocina", occupied: true, count: people.length, people, source: ["vision"], observedAt: "" } }) as any;
   beforeEach(() => {
     __resetHome();
-    for (const t of ["phone_gaps", "phones", "nodes", "kv_config", "users"]) db.exec(`DELETE FROM ${t}`);
+    for (const table of ["phone_gaps", "phones", "nodes", "kv_config", "users"]) db.exec(`DELETE FROM ${table}`);
     db.prepare("INSERT INTO users (id, username, display_name, pass_hash) VALUES ('ana', 'ana', 'Ana', 'x'), ('david', 'david', 'David', 'x')").run();
     phonesRepo.pair({ user_id: "ana", mac: MAC, ip: "192.168.1.50", label: "iPhone", paired_at: new Date(T0).toISOString(), last_answer: null });
   });
 
   it("follows a member out and back, and the house with her", () => {
     step(T0, answer, {});
-    expect(homeNow(T0)!.members.find((m) => m.id === "ana")!.where).toBe("home");
-    expect(homeNow(T0)!.members.find((m) => m.id === "david")!.where).toBe("unknown");
+    expect(homeNow(T0)!.members.find((member) => member.id === "ana")!.where).toBe("home");
+    expect(homeNow(T0)!.members.find((member) => member.id === "david")!.where).toBe("unknown");
     expect(homeNow(T0)!.house).toBe("occupied");
     expect(findNode(memberNodeId("ana"))!.value).toBe(true);
     expect(findNode(memberNodeId("david"))).toBeUndefined();
@@ -103,7 +103,7 @@ describe("step", () => {
 
     const back = T0 + AWAY_AFTER_MS + RETURN_AFTER_MS + 2 * MIN;
     step(back, answer, {});
-    const ana = homeNow(back)!.members.find((m) => m.id === "ana")!;
+    const ana = homeNow(back)!.members.find((member) => member.id === "ana")!;
     expect(ana.where).toBe("home");
     expect(ana.returnedAt).toBe(new Date(back).toISOString());
     expect(phonesRepo.openGap("ana")).toBeUndefined();
@@ -115,7 +115,7 @@ describe("step", () => {
     step(T0, answer, {});
     step(T0 + AWAY_AFTER_MS + MIN, [], {});
     step(T0 + AWAY_AFTER_MS + 5 * MIN, answer, {});
-    expect(homeNow()!.members.find((m) => m.id === "ana")!.returnedAt).toBeUndefined();
+    expect(homeNow()!.members.find((member) => member.id === "ana")!.returnedAt).toBeUndefined();
   });
 
   it("a face keeps her home while her phone is silent, and the record says the phone was wrong", () => {
@@ -145,7 +145,7 @@ describe("a reminder for someone who is out", () => {
     const { planDelivery } = require("../timers/scheduler");
     const row = { kind: "reminder", for_person: "ana", all_day: 0, fire_at: new Date(T0 - 3 * 3600_000).toISOString(), zone: null } as any;
     expect(planDelivery(row, {}, new Date(T0)).action).toBe("quiet-surface");
-    expect(planDelivery(row, {}, new Date(T0), (p: string) => p === "ana")).toEqual({ action: "hold", reason: "ana is out" });
+    expect(planDelivery(row, {}, new Date(T0), (person: string) => person === "ana")).toEqual({ action: "hold", reason: "ana is out" });
   });
 });
 
@@ -156,7 +156,7 @@ describe("the roster sensors", () => {
     const before = Node.automations;
     Node.automations = (node: any, channel: string, value: any) => seen.push([node.id, channel, value]);
     __resetHome();
-    for (const t of ["phone_gaps", "phones", "nodes", "kv_config", "users"]) db.exec(`DELETE FROM ${t}`);
+    for (const table of ["phone_gaps", "phones", "nodes", "kv_config", "users"]) db.exec(`DELETE FROM ${table}`);
     db.prepare("INSERT INTO users (id, username, display_name, pass_hash) VALUES ('ana', 'ana', 'Ana', 'x')").run();
     phonesRepo.pair({ user_id: "ana", mac: "e6:00:00:00:00:09", ip: "192.168.1.51", label: "", paired_at: new Date(T0).toISOString(), last_answer: null });
     step(T0, [], {});                                                   // paired, never answered: nothing is known yet

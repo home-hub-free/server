@@ -22,7 +22,7 @@ function call(method: string, path: string, body?: any, user?: string): Promise<
   return new Promise((resolve, reject) => {
     const data = body === undefined ? undefined : JSON.stringify(body);
     const req = http.request(base + path, { method, headers: { 'content-type': 'application/json', ...(user ? { 'x-test-user': user } : {}) } }, (res) => {
-      let raw = ''; res.on('data', (c) => (raw += c)); res.on('end', () => resolve({ status: res.statusCode || 0, json: raw ? JSON.parse(raw) : null }));
+      let raw = ''; res.on('data', (chunk) => (raw += chunk)); res.on('end', () => resolve({ status: res.statusCode || 0, json: raw ? JSON.parse(raw) : null }));
     });
     req.on('error', reject); if (data) req.write(data); req.end();
   });
@@ -44,8 +44,8 @@ test('the cards need a signed-in member', async () => {
 
 test('the owner reads every card', async () => {
   mocked.get.mockResolvedValue({ data: { profiles: [{ id: 'david' }, { id: 'ana' }], need: 3 } } as any);
-  const r = await call('GET', '/profiles', undefined, 'david');
-  expect(r.json.profiles).toHaveLength(2);
+  const result = await call('GET', '/profiles', undefined, 'david');
+  expect(result.json.profiles).toHaveLength(2);
   expect(mocked.get.mock.calls[0][1]).toMatchObject({ params: {}, headers: { 'X-Hub-Service-Token': 'tok' } });
 });
 

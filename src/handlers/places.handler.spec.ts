@@ -20,9 +20,9 @@ type PlacesModule = typeof import('./places.handler');
 /** Fresh module instance with the given env applied before load (undefined ⇒ deleted). */
 function freshModule(env: Record<string, string | undefined>): PlacesModule {
   jest.resetModules();
-  for (const [k, v] of Object.entries(env)) {
-    if (v === undefined) delete process.env[k];
-    else process.env[k] = v;
+  for (const [key, value] of Object.entries(env)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
   }
   let mod!: PlacesModule;
   jest.isolateModules(() => {
@@ -53,7 +53,7 @@ const ENV_KEYS = [
 ];
 
 afterEach(() => {
-  for (const k of ENV_KEYS) delete process.env[k];
+  for (const key of ENV_KEYS) delete process.env[key];
 });
 
 describe('places.handler — key/HUB_SIM guard (P-I)', () => {

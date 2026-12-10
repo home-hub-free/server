@@ -1,7 +1,7 @@
 // Heartbeat reconvergence + boolean normalization for sensor nodes.
 // Mock the two side-effectful seams so a Node can be unit-built in isolation.
 const emit = jest.fn();
-jest.mock("../handlers/websockets.handler", () => ({ io: { emit: (...a: any[]) => emit(...a) } }));
+jest.mock("../handlers/websockets.handler", () => ({ io: { emit: (...args: any[]) => emit(...args) } }));
 jest.mock("../clients/ingestion", () => ({
   emitSensorEvent: jest.fn(),
   emitDeviceState: jest.fn(),

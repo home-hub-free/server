@@ -4,7 +4,7 @@
 // loop). Mock the side-effectful seams so a Node unit-builds in isolation.
 const emit = jest.fn();
 const axiosGet = jest.fn((..._a: any[]) => Promise.resolve({ data: {} }));
-jest.mock("../handlers/websockets.handler", () => ({ io: { emit: (...a: any[]) => emit(...a) } }));
+jest.mock("../handlers/websockets.handler", () => ({ io: { emit: (...args: any[]) => emit(...args) } }));
 jest.mock("../clients/ingestion", () => ({ emitSensorEvent: jest.fn(), emitDeviceState: jest.fn() }));
 jest.mock("../handlers/daily-events.handler", () => ({ dailyEvents: {} }));
 jest.mock("axios", () => ({ __esModule: true, default: { get: (url: string) => axiosGet(url) } }));
@@ -12,9 +12,9 @@ jest.mock("axios", () => ({ __esModule: true, default: { get: (url: string) => a
 import { Node } from "./node.class";
 
 function cooler(): Node {
-  const n = new Node("c1", "evap-cooler");
-  (n as any).ip = "10.0.0.9"; // assign after construction (no actuation on build)
-  return n;
+  const node = new Node("c1", "evap-cooler");
+  (node as any).ip = "10.0.0.9"; // assign after construction (no actuation on build)
+  return node;
 }
 
 beforeEach(() => {

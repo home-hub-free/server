@@ -24,15 +24,15 @@ import { nodes, findNode, buildClientSensorData, isStale } from "../handlers/nod
 type Handler = (req: any, res: any) => any;
 const handlers: Record<string, Handler> = {};
 const fakeApp: any = {
-  get: (path: string, ...h: Handler[]) => (handlers[`GET ${path}`] = h[h.length - 1]),
-  post: (path: string, ...h: Handler[]) => (handlers[`POST ${path}`] = h[h.length - 1]),
+  get: (path: string, ...chain: Handler[]) => (handlers[`GET ${path}`] = chain[chain.length - 1]),
+  post: (path: string, ...chain: Handler[]) => (handlers[`POST ${path}`] = chain[chain.length - 1]),
 };
 initSensorRoutes(fakeApp);
 
 function fakeRes() {
   const res: any = { statusCode: 200 };
-  res.status = (s: number) => ((res.statusCode = s), res);
-  res.send = (b: any) => ((res.body = b), res);
+  res.status = (status: number) => ((res.statusCode = status), res);
+  res.send = (body: any) => ((res.body = body), res);
   return res;
 }
 
@@ -218,7 +218,7 @@ describe("battery boards: declared sleep + battery", () => {
     expect(buildClientSensorData(node)).toMatchObject({ battery: 62, chargerFault: true });
 
     const to = new Date(Date.now() + 1000).toISOString();
-    const rows = historyBetween({ nodes: ["b3-climate"], from, to }).rows.map((r: any) => [r.channel, r.value, r.source]);
+    const rows = historyBetween({ nodes: ["b3-climate"], from, to }).rows.map((row: any) => [row.channel, row.value, row.source]);
     expect(rows).toEqual([
       ["charger_fault", false, "device"], ["battery_mv", 3830, "device"], ["battery", 62, "device"], ["sleep", 600, "device"],
       ["charger_fault", true, "device"], ["battery_mv", 3825, "device"],

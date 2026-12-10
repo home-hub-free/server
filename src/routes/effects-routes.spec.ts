@@ -24,15 +24,15 @@ import { initEffectsRoutes, EffectsDB } from "./effects-routes";
 type Handler = (req: any, res: any) => void;
 const handlers: Record<string, Handler> = {};
 const fakeApp: any = {
-  get: (path: string, h: Handler) => (handlers[`GET ${path}`] = h),
-  post: (path: string, _auth: any, h: Handler) => (handlers[`POST ${path}`] = h),
+  get: (path: string, routeHandler: Handler) => (handlers[`GET ${path}`] = routeHandler),
+  post: (path: string, _auth: any, routeHandler: Handler) => (handlers[`POST ${path}`] = routeHandler),
 };
 initEffectsRoutes(fakeApp);
 
 function fakeRes() {
   const res: any = { statusCode: 200 };
-  res.status = (s: number) => ((res.statusCode = s), res);
-  res.send = (b: any) => ((res.body = b), res);
+  res.status = (status: number) => ((res.statusCode = status), res);
+  res.send = (body: any) => ((res.body = body), res);
   return res;
 }
 
@@ -214,12 +214,12 @@ describe("POST /update-effect", () => {
 
 describe("POST /set-effects (bulk replace)", () => {
   it("dedupes the incoming list silently — first occurrence wins, no 409", async () => {
-    const a = sensorEffect({ enabled: true });
+    const first = sensorEffect({ enabled: true });
     const dupOfA = sensorEffect({ enabled: false }); // structurally a dup of `a` per D2 (enabled excluded)
-    const c = timeEffect("10:00");
+    const third = timeEffect("10:00");
 
     const res = fakeRes();
-    await handlers["POST /set-effects"]({ body: { effects: [a, dupOfA, c] } }, res);
+    await handlers["POST /set-effects"]({ body: { effects: [first, dupOfA, third] } }, res);
     expect(res.statusCode).toBe(200);
     expect(res.body).toBe(true); // response shape unchanged by this plan
 
@@ -243,7 +243,7 @@ describe("temporary rules on the routes (2026-10-28)", () => {
     const res = fakeRes();
     await handlers["POST /set-effect"]({ body: { effect: sensorEffect({ once: true, expiresAt: "2099-01-01T00:00:00.000Z" }) } }, res);
     expect(res.statusCode).toBe(200);
-    expect(EffectsDB.summaries().filter((s) => s.once)).toHaveLength(1);
+    expect(EffectsDB.summaries().filter((summary) => summary.once)).toHaveLength(1);
   });
 
   it("/get-effects-dynamic hides fired or lapsed once rules unless ?all=1", async () => {
@@ -257,9 +257,9 @@ describe("temporary rules on the routes (2026-10-28)", () => {
     EffectsDB.markFired(fired.body.id, new Date().toISOString());
     const shown = fakeRes();
     await handlers["GET /get-effects-dynamic"]({ query: {} }, shown);
-    expect(shown.body.map((s: any) => s.id)).toEqual(expect.arrayContaining([live.body.id]));
-    expect(shown.body.map((s: any) => s.id)).not.toContain(fired.body.id);
-    expect(shown.body.map((s: any) => s.id)).not.toContain(lapsed.body.id);
+    expect(shown.body.map((summary: any) => summary.id)).toEqual(expect.arrayContaining([live.body.id]));
+    expect(shown.body.map((summary: any) => summary.id)).not.toContain(fired.body.id);
+    expect(shown.body.map((summary: any) => summary.id)).not.toContain(lapsed.body.id);
     const all = fakeRes();
     await handlers["GET /get-effects-dynamic"]({ query: { all: "1" } }, all);
     expect(all.body).toHaveLength(4);

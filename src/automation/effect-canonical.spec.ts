@@ -43,18 +43,18 @@ describe("canonicalEffect (D2 duplicate identity)", () => {
   });
 
   it("is independent of the source object's key order", () => {
-    const a: Effect = {
+    const first: Effect = {
       trigger: { source: "sensor", nodeId: "x", channel: "y" },
       arms: [{ when: [], set: { nodeId: "light", channel: "power", value: true } }],
       enabled: true,
     };
     // Same fields, written in a different literal order.
-    const b: Effect = {
+    const second: Effect = {
       enabled: true,
       arms: [{ set: { value: true, channel: "power", nodeId: "light" }, when: [] }],
       trigger: { channel: "y", nodeId: "x", source: "sensor" },
     } as Effect;
-    expect(canonicalEffect(a)).toBe(canonicalEffect(b));
+    expect(canonicalEffect(first)).toBe(canonicalEffect(second));
   });
 
   it("treats a string-encoded value the same as its typed equivalent", () => {
@@ -85,7 +85,7 @@ describe("canonicalEffect (D2 duplicate identity)", () => {
   });
 
   it("is independent of condition order WITHIN one arm", () => {
-    const a: Effect = {
+    const first: Effect = {
       trigger: { source: "sensor", nodeId: "motion-hall", channel: "presence" },
       arms: [
         {
@@ -98,24 +98,24 @@ describe("canonicalEffect (D2 duplicate identity)", () => {
       ],
       enabled: true,
     };
-    const b: Effect = {
-      ...a,
-      arms: [{ ...a.arms[0], when: [...a.arms[0].when].reverse() }],
+    const second: Effect = {
+      ...first,
+      arms: [{ ...first.arms[0], when: [...first.arms[0].when].reverse() }],
     };
-    expect(canonicalEffect(a)).toBe(canonicalEffect(b));
+    expect(canonicalEffect(first)).toBe(canonicalEffect(second));
   });
 
   it("sorts `dow` days numerically before comparing", () => {
-    const a: Effect = {
+    const first: Effect = {
       trigger: { source: "time", at: "22:00" },
       arms: [{ when: [{ kind: "dow", days: [3, 1, 2] }], set: { nodeId: "lamp", channel: "power", value: true } }],
       enabled: true,
     };
-    const b: Effect = {
-      ...a,
-      arms: [{ ...a.arms[0], when: [{ kind: "dow", days: [1, 2, 3] }] }],
+    const second: Effect = {
+      ...first,
+      arms: [{ ...first.arms[0], when: [{ kind: "dow", days: [1, 2, 3] }] }],
     };
-    expect(canonicalEffect(a)).toBe(canonicalEffect(b));
+    expect(canonicalEffect(first)).toBe(canonicalEffect(second));
   });
 
   it("keeps ARM ORDER significant — swapping two arms is NOT a duplicate", () => {

@@ -171,9 +171,9 @@ describe("EffectsRepo.findDuplicate (D2 duplicate guard)", () => {
 
   it("finds the existing row's id for a structurally-identical effect", () => {
     repo.setAll([ruleA, ruleB]);
-    const [a, b] = repo.summaries();
-    expect(repo.findDuplicate(ruleA)).toBe(a.id);
-    expect(repo.findDuplicate(ruleB)).toBe(b.id);
+    const [first, second] = repo.summaries();
+    expect(repo.findDuplicate(ruleA)).toBe(first.id);
+    expect(repo.findDuplicate(ruleB)).toBe(second.id);
   });
 
   it("returns null for a genuinely different effect", () => {
@@ -202,9 +202,9 @@ describe("EffectsRepo.findDuplicate (D2 duplicate guard)", () => {
 
   it("excludeId only skips the named row — a duplicate of a DIFFERENT row still matches", () => {
     repo.setAll([ruleA, ruleB]);
-    const [a, b] = repo.summaries();
+    const [first, second] = repo.summaries();
     // Editing rule B into rule A's shape (excludeId = B's own id) must still find A as a dup.
-    expect(repo.findDuplicate(ruleA, b.id)).toBe(a.id);
+    expect(repo.findDuplicate(ruleA, second.id)).toBe(first.id);
   });
 });
 
@@ -251,9 +251,9 @@ describe("EffectsRepo temporary rules (once / expiresAt / firedAt)", () => {
     const lapsed = repo.add({ ...shape, once: true, expiresAt: "2026-06-01T10:00:00.000Z" });
     const old = repo.add({ ...shape, arms: [{ ...shape.arms[0], set: { ...shape.arms[0].set, nodeId: "lampara" } }], once: true, expiresAt: "2026-05-30T10:00:00.000Z" });
     repo.sweepOnce(new Date("2026-06-01T12:00:00.000Z"));
-    const ids = repo.summaries().map((s) => s.id);
+    const ids = repo.summaries().map((summary) => summary.id);
     expect(ids).not.toContain(old);
-    expect(repo.summaries().find((s) => s.id === lapsed)).toMatchObject({ enabled: false, firedAt: null });
-    expect(repo.summaries().filter((s) => !s.once)).toHaveLength(1); // the standing rule is untouched
+    expect(repo.summaries().find((summary) => summary.id === lapsed)).toMatchObject({ enabled: false, firedAt: null });
+    expect(repo.summaries().filter((summary) => !summary.once)).toHaveLength(1); // the standing rule is untouched
   });
 });

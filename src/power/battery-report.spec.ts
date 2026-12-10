@@ -7,7 +7,7 @@ import { sunTimes } from "./sun";
 const LAT = 20.5888;
 const LNG = -100.3899;
 const at = (local: string) => new Date(`${local}-06:00`);
-const hhmm = (d: Date) => d.toLocaleTimeString("en-GB", { timeZone: "America/Mexico_City", hour: "2-digit", minute: "2-digit" });
+const hhmm = (date: Date) => date.toLocaleTimeString("en-GB", { timeZone: "America/Mexico_City", hour: "2-digit", minute: "2-digit" });
 
 describe("sun", () => {
   it("rises and sets where Querétaro's almanac says, through the year", () => {
@@ -32,12 +32,12 @@ describe("cell", () => {
 function simulate(node: string, start: number, gain: number, drain: number, until = at("2026-12-10T08:00:00")) {
   let rest = start;
   const from = at("2026-12-07T00:00:00").getTime();
-  for (let t = from; t < until.getTime(); t += 600_000) {
-    const sun = sunTimes(new Date(t), LAT, LNG)!;
-    const day = t >= sun.rise.getTime() && t <= sun.set.getTime();
+  for (let time = from; time < until.getTime(); time += 600_000) {
+    const sun = sunTimes(new Date(time), LAT, LNG)!;
+    const day = time >= sun.rise.getTime() && time <= sun.set.getTime();
     const dayLen = sun.set.getTime() - sun.rise.getTime();
     rest = Math.min(4180, rest + (day ? (gain * 600_000) / dayLen : -(drain * 600_000) / (86_400_000 - dayLen)));
-    recordChange({ ts: new Date(t).toISOString(), node, channel: "battery_mv", value: Math.round(rest + (day ? 80 : 0)), source: "device" });
+    recordChange({ ts: new Date(time).toISOString(), node, channel: "battery_mv", value: Math.round(rest + (day ? 80 : 0)), source: "device" });
   }
 }
 
@@ -59,7 +59,7 @@ describe("battery report", () => {
     expect(good.flag).toBe(false);
     expect(good.cycles).toBe(3);
     // The charger's 80 mV lift in the sun never reaches a day's gain: dawn and dusk are both read at rest.
-    const day = good.days!.find((d) => d.date === "2026-12-08")!;
+    const day = good.days!.find((measured) => measured.date === "2026-12-08")!;
     expect(day.gainMv).toBeGreaterThan(50);
     expect(day.gainMv).toBeLessThan(70);
     expect(day.peakMv! - day.duskMv!).toBeGreaterThan(60);
@@ -71,8 +71,8 @@ describe("battery report", () => {
   });
 
   it("flags a board whose spot gives it less than its nights take", () => {
-    const report = batteryReport({ days: 3, now, lat: LAT, lng: LNG, live: (n) => (n.startsWith("cccc") ? undefined : live()) });
-    expect(report.map((b) => b.board)).toEqual(["bbbbbbbbbbbb", "cccccccccccc", "aaaaaaaaaaaa"]);
+    const report = batteryReport({ days: 3, now, lat: LAT, lng: LNG, live: (nodeId) => (nodeId.startsWith("cccc") ? undefined : live()) });
+    expect(report.map((entry) => entry.board)).toEqual(["bbbbbbbbbbbb", "cccccccccccc", "aaaaaaaaaaaa"]);
     const short = report[0];
     expect(short.verdict).toBe("short");
     expect(short.flag).toBe(true);

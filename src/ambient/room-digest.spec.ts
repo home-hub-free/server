@@ -7,11 +7,11 @@ import { roomDigest } from "./room-digest";
 import type { AmbientDigest } from "./ambient.store";
 import type { VisionDigest } from "./vision.store";
 
-const amb = (zone: string, o: Partial<AmbientDigest> = {}): AmbientDigest => ({
-  zone, observedAt: "2026-06-29T20:00:00.000Z", ...o,
+const amb = (zone: string, overrides: Partial<AmbientDigest> = {}): AmbientDigest => ({
+  zone, observedAt: "2026-06-29T20:00:00.000Z", ...overrides,
 });
-const vis = (zone: string, o: Partial<VisionDigest> = {}): VisionDigest => ({
-  zone, count: 0, occupied: false, people: [], observedAt: "2026-06-29T20:00:01.000Z", ...o,
+const vis = (zone: string, overrides: Partial<VisionDigest> = {}): VisionDigest => ({
+  zone, count: 0, occupied: false, people: [], observedAt: "2026-06-29T20:00:01.000Z", ...overrides,
 });
 
 describe("roomDigest fusion", () => {
@@ -113,15 +113,15 @@ describe("roomDigest fusion", () => {
   // ── voices name the people the cameras cannot ──────────────────────────────────────────────
   const NOW = Date.parse("2026-06-29T20:00:30.000Z");
   const heard = (id: string, name: string, agoS: number) => ({ id, name, confidence: 0.8, heardAt: NOW - agoS * 1000 });
-  const body = (o: object = {}) => ({ id: null, name: null, cls: "unknown" as const, confidence: 0, ...o });
+  const body = (overrides: object = {}) => ({ id: null, name: null, cls: "unknown" as const, confidence: 0, ...overrides });
 
   it("two bodies the cameras cannot name + two voices recognised there: the room's people are those two", () => {
     const rooms = roomDigest({ ambient: {}, pir: {},
       vision: { cocina: vis("cocina", { count: 2, occupied: true, people: [body(), body({ id: "guest:9", cls: "guest" })] }) },
       voice: { cocina: [heard("david", "David", 10), heard("ana", "Ana", 40)] } }, NOW);
-    expect(rooms.cocina.people?.map((p) => p.name).sort()).toEqual(["Ana", "David"]);
+    expect(rooms.cocina.people?.map((person) => person.name).sort()).toEqual(["Ana", "David"]);
     expect(rooms.cocina.count).toBe(2);
-    expect(rooms.cocina.people?.every((p) => p.via === "voice" && p.posture === undefined)).toBe(true);
+    expect(rooms.cocina.people?.every((person) => person.via === "voice" && person.posture === undefined)).toBe(true);
     expect(rooms.cocina.source).toContain("voice");
   });
 

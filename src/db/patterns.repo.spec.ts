@@ -15,7 +15,7 @@ const pat = (over: Partial<PatternInput> = {}): PatternInput => ({
 });
 
 beforeEach(() => {
-  for (const t of ["pattern_predictions", "patterns", "effect_conditions", "effect_arms", "effects", "timers", "nodes"]) db.exec(`DELETE FROM ${t}`);
+  for (const table of ["pattern_predictions", "patterns", "effect_conditions", "effect_arms", "effects", "timers", "nodes"]) db.exec(`DELETE FROM ${table}`);
 });
 
 describe("patterns repo", () => {
@@ -39,13 +39,13 @@ describe("patterns repo", () => {
   });
 
   it("a live pattern left out becomes gone, and live again when found again", () => {
-    const [a, b] = patternsRepo.replace([pat(), pat({ thing: "node:fan:power:on", node: "fan" })]);
-    patternsRepo.replace([pat({ id: a })]);
-    expect(patternsRepo.get(b)!.state).toBe("gone");
-    expect(patternsRepo.list().map((p) => p.id)).toEqual([a]);
-    expect(patternsRepo.list(true).map((p) => p.id)).toEqual([a, b]);
-    patternsRepo.replace([pat({ id: a }), pat({ thing: "node:fan:power:on", node: "fan" })]);
-    expect(patternsRepo.get(b)!.state).toBe("live");
+    const [first, second] = patternsRepo.replace([pat(), pat({ thing: "node:fan:power:on", node: "fan" })]);
+    patternsRepo.replace([pat({ id: first })]);
+    expect(patternsRepo.get(second)!.state).toBe("gone");
+    expect(patternsRepo.list().map((pattern) => pattern.id)).toEqual([first]);
+    expect(patternsRepo.list(true).map((pattern) => pattern.id)).toEqual([first, second]);
+    patternsRepo.replace([pat({ id: first }), pat({ thing: "node:fan:power:on", node: "fan" })]);
+    expect(patternsRepo.get(second)!.state).toBe("live");
   });
 
   it("dismissed never changes state, but its evidence is updated", () => {
@@ -56,7 +56,7 @@ describe("patterns repo", () => {
     expect(patternsRepo.get(id)!.state).toBe("dismissed");
     patternsRepo.replace([pat({ id, hits: 10 })]);
     expect(patternsRepo.get(id)).toMatchObject({ state: "dismissed", hits: 10 });
-    expect(patternsRepo.list().map((p) => p.id)).toEqual([id]);
+    expect(patternsRepo.list().map((pattern) => pattern.id)).toEqual([id]);
   });
 
   it("an unknown id rolls the whole set back", () => {
@@ -66,33 +66,33 @@ describe("patterns repo", () => {
   });
 
   it("keeps one prediction per pattern and day; outcomes score them; the score is of the latest scored day", () => {
-    const [a, b] = patternsRepo.replace([pat({ predict: "2026-12-07" }), pat({ thing: "node:fan:power:on", predict: "2026-12-07" })]);
-    patternsRepo.replace([pat({ id: a, predict: "2026-12-07" }), pat({ id: b, predict: "2026-12-07" })]);
-    expect(patternsRepo.open()).toEqual([{ id: a, day: "2026-12-07" }, { id: b, day: "2026-12-07" }]);
+    const [first, second] = patternsRepo.replace([pat({ predict: "2026-12-07" }), pat({ thing: "node:fan:power:on", predict: "2026-12-07" })]);
+    patternsRepo.replace([pat({ id: first, predict: "2026-12-07" }), pat({ id: second, predict: "2026-12-07" })]);
+    expect(patternsRepo.open()).toEqual([{ id: first, day: "2026-12-07" }, { id: second, day: "2026-12-07" }]);
     expect(patternsRepo.score()).toBeNull();
-    patternsRepo.replace([pat({ id: a, predict: "2026-12-08" }), pat({ id: b })], [{ id: a, day: "2026-12-07", hit: true }, { id: b, day: "2026-12-07", hit: false }]);
+    patternsRepo.replace([pat({ id: first, predict: "2026-12-08" }), pat({ id: second })], [{ id: first, day: "2026-12-07", hit: true }, { id: second, day: "2026-12-07", hit: false }]);
     expect(patternsRepo.score()).toEqual({ day: "2026-12-07", right: 1, of: 2 });
-    expect(patternsRepo.open()).toEqual([{ id: a, day: "2026-12-08" }]);
-    patternsRepo.replace([pat({ id: a }), pat({ id: b })], [{ id: a, day: "2026-12-08", hit: true }]);
+    expect(patternsRepo.open()).toEqual([{ id: first, day: "2026-12-08" }]);
+    patternsRepo.replace([pat({ id: first }), pat({ id: second })], [{ id: first, day: "2026-12-08", hit: true }]);
     expect(patternsRepo.score()).toEqual({ day: "2026-12-08", right: 1, of: 1 });
   });
 });
 
 describe("handled", () => {
-  const read = (p: PatternInput) => handledOf(patternsRepo.get(patternsRepo.replace([p])[0])!);
+  const read = (pattern: PatternInput) => handledOf(patternsRepo.get(patternsRepo.replace([pattern])[0])!);
   const effect = (at: string | null, source: string, node: string | null, arms: [string, string, any][], enabled = 1) => {
     const id = Number(db.prepare("INSERT INTO effects (trigger_source, trigger_node, trigger_channel, trigger_at, enabled) VALUES (?, ?, 'presence', ?, ?)").run(source, node, at, enabled).lastInsertRowid);
-    arms.forEach(([n, c, v], i) => db.prepare("INSERT INTO effect_arms (effect_id, position, set_node, set_channel, set_value) VALUES (?, ?, ?, ?, ?)").run(id, i, n, c, JSON.stringify(v)));
+    arms.forEach(([setNode, channel, value], index) => db.prepare("INSERT INTO effect_arms (effect_id, position, set_node, set_channel, set_value) VALUES (?, ?, ?, ?, ?)").run(id, index, setNode, channel, JSON.stringify(value)));
     return id;
   };
   const timer = (id: string, fire: Date, extra: Record<string, any> = {}) =>
     db.prepare("INSERT INTO timers (id, kind, fire_at, recurrence, status, action, for_person) VALUES (?, 'event', ?, ?, ?, ?, ?)")
       .run(id, fire.toISOString(), "recurrence" in extra ? extra.recurrence : "daily", extra.status ?? "pending", extra.action ? JSON.stringify(extra.action) : null, extra.for_person ?? null);
-  const at = (h: number, m: number) => { const d = new Date(2026, 11, 7, h, m); return d; };
+  const at = (hour: number, minute: number) => { const date = new Date(2026, 11, 7, hour, minute); return date; };
 
   it("device: a time rule within the window ± 30 min that sets the same on/off", () => {
-    const e = effect("07:40", "time", null, [["lamp", "power", true]]);
-    expect(read(pat())).toEqual({ by: "rule", id: e });
+    const built = effect("07:40", "time", null, [["lamp", "power", true]]);
+    expect(read(pat())).toEqual({ by: "rule", id: built });
   });
 
   it("device: not outside the margin, not for the other on/off, not disabled, not a sensor rule, not sunrise", () => {
@@ -105,8 +105,8 @@ describe("handled", () => {
   });
 
   it("device: a number counts as on above zero", () => {
-    const e = effect("07:00", "time", null, [["dim", "brightness", 40]]);
-    expect(read(pat({ thing: "node:dim:brightness:on", node: "dim", channel: "brightness", value: 80 }))).toEqual({ by: "rule", id: e });
+    const built = effect("07:00", "time", null, [["dim", "brightness", 40]]);
+    expect(read(pat({ thing: "node:dim:brightness:on", node: "dim", channel: "brightness", value: 80 }))).toEqual({ by: "rule", id: built });
     expect(read(pat({ thing: "node:dim:brightness:off", node: "dim", channel: "brightness", value: 0 }))).toBeNull();
   });
 
@@ -127,9 +127,9 @@ describe("handled", () => {
 
   it("room: an enabled sensor rule whose trigger sensor is in that zone", () => {
     db.prepare("INSERT INTO nodes (id, data) VALUES ('pir', ?)").run(JSON.stringify({ name: "PIR", zone: "sala" }));
-    const e = effect(null, "sensor", "pir", [["lamp", "power", true]]);
+    const built = effect(null, "sensor", "pir", [["lamp", "power", true]]);
     const room = pat({ kind: "room", source: "rooms", thing: "zone:sala", node: null, channel: null, value: null });
-    expect(read(room)).toEqual({ by: "rule", id: e });
+    expect(read(room)).toEqual({ by: "rule", id: built });
     expect(read({ ...room, thing: "zone:cocina", zone: "cocina" })).toBeNull();
   });
 

@@ -14,7 +14,7 @@ import {
 const reader = (state: Record<string, boolean | number>): ChannelReader =>
   (nodeId, channel) => state[`${nodeId}.${channel}`];
 
-const at = (h: number, m = 0) => new Date(2026, 5, 1, h, m, 0); // 2026-06-01 is a Monday
+const at = (hour: number, minute = 0) => new Date(2026, 5, 1, hour, minute, 0); // 2026-06-01 is a Monday
 
 const motionEvent: TriggerEvent = {
   source: "sensor",
@@ -89,27 +89,27 @@ describe("evaluate — no match", () => {
 });
 
 describe("conditionHolds", () => {
-  const r = reader({ "door.power": true, "temp.temperature": 30 });
+  const read = reader({ "door.power": true, "temp.temperature": 30 });
   it("time before/after", () => {
-    expect(conditionHolds({ kind: "time", op: "before", from: "23:00" }, r, at(20), defaultTimeResolver)).toBe(true);
-    expect(conditionHolds({ kind: "time", op: "after", from: "23:00" }, r, at(20), defaultTimeResolver)).toBe(false);
+    expect(conditionHolds({ kind: "time", op: "before", from: "23:00" }, read, at(20), defaultTimeResolver)).toBe(true);
+    expect(conditionHolds({ kind: "time", op: "after", from: "23:00" }, read, at(20), defaultTimeResolver)).toBe(false);
   });
   it("time between, including a window that wraps midnight", () => {
     const night = { kind: "time", op: "between", from: "22:00", to: "06:00" } as const;
-    expect(conditionHolds(night, r, at(23), defaultTimeResolver)).toBe(true);
-    expect(conditionHolds(night, r, at(3), defaultTimeResolver)).toBe(true);
-    expect(conditionHolds(night, r, at(12), defaultTimeResolver)).toBe(false);
+    expect(conditionHolds(night, read, at(23), defaultTimeResolver)).toBe(true);
+    expect(conditionHolds(night, read, at(3), defaultTimeResolver)).toBe(true);
+    expect(conditionHolds(night, read, at(12), defaultTimeResolver)).toBe(false);
   });
   it("dow matches day-of-week (Mon=1)", () => {
-    expect(conditionHolds({ kind: "dow", days: [1] }, r, at(9), defaultTimeResolver)).toBe(true);
-    expect(conditionHolds({ kind: "dow", days: [0, 6] }, r, at(9), defaultTimeResolver)).toBe(false);
+    expect(conditionHolds({ kind: "dow", days: [1] }, read, at(9), defaultTimeResolver)).toBe(true);
+    expect(conditionHolds({ kind: "dow", days: [0, 6] }, read, at(9), defaultTimeResolver)).toBe(false);
   });
   it("state/sensor compare live values", () => {
-    expect(conditionHolds({ kind: "state", nodeId: "door", channel: "power", op: "eq", value: true }, r, at(9), defaultTimeResolver)).toBe(true);
-    expect(conditionHolds({ kind: "sensor", nodeId: "temp", channel: "temperature", op: "gt", value: 28 }, r, at(9), defaultTimeResolver)).toBe(true);
+    expect(conditionHolds({ kind: "state", nodeId: "door", channel: "power", op: "eq", value: true }, read, at(9), defaultTimeResolver)).toBe(true);
+    expect(conditionHolds({ kind: "sensor", nodeId: "temp", channel: "temperature", op: "gt", value: 28 }, read, at(9), defaultTimeResolver)).toBe(true);
   });
   it("is false when the referenced channel is unknown", () => {
-    expect(conditionHolds({ kind: "state", nodeId: "ghost", channel: "x", op: "eq", value: true }, r, at(9), defaultTimeResolver)).toBe(false);
+    expect(conditionHolds({ kind: "state", nodeId: "ghost", channel: "x", op: "eq", value: true }, read, at(9), defaultTimeResolver)).toBe(false);
   });
 });
 
@@ -166,28 +166,28 @@ describe("compareOp + defaultTimeResolver", () => {
 // Temporary rules (2026-10-28): «apaga la luz de la cocina cuando no haya nadie».
 describe("onceFires (temporary rules)", () => {
   const emptyEvent: TriggerEvent = { source: "sensor", nodeId: "pres-cocina", channel: "presence", value: false };
-  const tempRule = (o: Partial<Effect> = {}): Effect => ({
+  const tempRule = (overrides: Partial<Effect> = {}): Effect => ({
     trigger: { source: "sensor", nodeId: "pres-cocina", channel: "presence" },
     arms: [{ when: [{ kind: "sensor", nodeId: "pres-cocina", channel: "presence", op: "eq", value: false }], set: { nodeId: "luz-cocina", channel: "power", value: false } }],
     enabled: true,
     once: true,
     expiresAt: "2026-06-01T23:00:00",
-    ...o,
+    ...overrides,
   });
 
   it("fires on the edge that fulfils it, with the write still needed", () => {
-    const r = onceFires(tempRule(), emptyEvent, reader({ "pres-cocina.presence": false, "luz-cocina.power": true }), at(12));
-    expect(r).toEqual({ fired: true, action: { nodeId: "luz-cocina", channel: "power", value: false } });
+    const result = onceFires(tempRule(), emptyEvent, reader({ "pres-cocina.presence": false, "luz-cocina.power": true }), at(12));
+    expect(result).toEqual({ fired: true, action: { nodeId: "luz-cocina", channel: "power", value: false } });
   });
 
   it("is used up even when the target is already at the value (no write)", () => {
-    const r = onceFires(tempRule(), emptyEvent, reader({ "pres-cocina.presence": false, "luz-cocina.power": false }), at(12));
-    expect(r).toEqual({ fired: true, action: null });
+    const result = onceFires(tempRule(), emptyEvent, reader({ "pres-cocina.presence": false, "luz-cocina.power": false }), at(12));
+    expect(result).toEqual({ fired: true, action: null });
   });
 
   it("does not fire while the condition does not hold (someone is still there)", () => {
-    const r = onceFires(tempRule(), { ...emptyEvent, value: true }, reader({ "pres-cocina.presence": true, "luz-cocina.power": true }), at(12));
-    expect(r.fired).toBe(false);
+    const result = onceFires(tempRule(), { ...emptyEvent, value: true }, reader({ "pres-cocina.presence": true, "luz-cocina.power": true }), at(12));
+    expect(result.fired).toBe(false);
   });
 
   it("never fires once fired, lapsed, disabled, or when it is a standing rule", () => {

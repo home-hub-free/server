@@ -8,21 +8,21 @@
 const emit = jest.fn();
 const axiosGet = jest.fn((..._a: any[]) => Promise.resolve({ data: {} }));
 const scheduleVolumeAnnounce = jest.fn();
-jest.mock("../handlers/websockets.handler", () => ({ io: { emit: (...a: any[]) => emit(...a) } }));
+jest.mock("../handlers/websockets.handler", () => ({ io: { emit: (...args: any[]) => emit(...args) } }));
 jest.mock("../clients/ingestion", () => ({ emitSensorEvent: jest.fn(), emitDeviceState: jest.fn() }));
 jest.mock("../handlers/daily-events.handler", () => ({ dailyEvents: {} }));
 jest.mock("axios", () => ({ __esModule: true, default: { get: (url: string) => axiosGet(url) } }));
 jest.mock("../automation/volume-announce", () => ({
-  scheduleVolumeAnnounce: (...a: any[]) => scheduleVolumeAnnounce(...a),
+  scheduleVolumeAnnounce: (...args: any[]) => scheduleVolumeAnnounce(...args),
 }));
 
 import { Node } from "./node.class";
 
 function satellite(id = "sat1", zone = "cocina"): Node {
-  const n = new Node(id, "voice-satellite");
-  (n as any).ip = "10.0.0.20"; // assign after construction (no actuation on build — precision category)
-  n.zone = zone;
-  return n;
+  const node = new Node(id, "voice-satellite");
+  (node as any).ip = "10.0.0.20"; // assign after construction (no actuation on build — precision category)
+  node.zone = zone;
+  return node;
 }
 
 beforeEach(() => {

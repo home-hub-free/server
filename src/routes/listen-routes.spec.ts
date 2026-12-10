@@ -17,7 +17,7 @@ function call(method: string, path: string, body?: any, auth = true): Promise<{ 
   return new Promise((resolve, reject) => {
     const data = body === undefined ? undefined : JSON.stringify(body);
     const req = http.request(base + path, { method, headers: { 'content-type': 'application/json', ...(auth ? { 'x-test-auth': '1' } : {}) } }, (res) => {
-      let raw = ''; res.on('data', (c) => (raw += c)); res.on('end', () => resolve({ status: res.statusCode || 0, json: raw ? JSON.parse(raw) : null }));
+      let raw = ''; res.on('data', (chunk) => (raw += chunk)); res.on('end', () => resolve({ status: res.statusCode || 0, json: raw ? JSON.parse(raw) : null }));
     });
     req.on('error', reject); if (data) req.write(data); req.end();
   });
@@ -38,8 +38,8 @@ test('reading a room needs a signed-in member', async () => {
 
 test('a read is forwarded with the service token', async () => {
   mocked.get.mockResolvedValue({ data: { zone: 'sala', on: true } } as any);
-  const r = await call('GET', '/listen/room?zone=sala');
-  expect(r.json).toEqual({ zone: 'sala', on: true });
+  const result = await call('GET', '/listen/room?zone=sala');
+  expect(result.json).toEqual({ zone: 'sala', on: true });
   expect(mocked.get.mock.calls[0][1]).toMatchObject({ params: { zone: 'sala' }, headers: { 'X-Hub-Service-Token': 'tok' } });
 });
 

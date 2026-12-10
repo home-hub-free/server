@@ -5,11 +5,11 @@ import { earliestTimeTrigger, nextOccurrence, MinutesResolver } from "./time-sch
 const resolve: MinutesResolver = (ref) => {
   if (ref === "sunset") return 19 * 60 + 30; // 19:30
   if (ref === "sunrise") return 6 * 60 + 15; // 06:15
-  const m = /^(\d{1,2}):(\d{2})$/.exec(ref);
-  return m ? Number(m[1]) * 60 + Number(m[2]) : undefined;
+  const match = /^(\d{1,2}):(\d{2})$/.exec(ref);
+  return match ? Number(match[1]) * 60 + Number(match[2]) : undefined;
 };
 
-const at = (h: number, m = 0) => new Date(2026, 5, 1, h, m, 0);
+const at = (hour: number, minute = 0) => new Date(2026, 5, 1, hour, minute, 0);
 
 const timeRule = (ref: string, enabled = true): Effect => ({
   trigger: { source: "time", at: ref },
@@ -19,21 +19,21 @@ const timeRule = (ref: string, enabled = true): Effect => ({
 
 describe("nextOccurrence", () => {
   it("returns today's instant when the time is still ahead", () => {
-    const d = nextOccurrence("23:00", at(20), resolve)!;
-    expect(d.getHours()).toBe(23);
-    expect(d.getDate()).toBe(1); // same day
+    const occurrence = nextOccurrence("23:00", at(20), resolve)!;
+    expect(occurrence.getHours()).toBe(23);
+    expect(occurrence.getDate()).toBe(1); // same day
   });
 
   it("rolls to tomorrow when the time has passed", () => {
-    const d = nextOccurrence("23:00", at(23, 30), resolve)!;
-    expect(d.getHours()).toBe(23);
-    expect(d.getDate()).toBe(2); // next day
+    const occurrence = nextOccurrence("23:00", at(23, 30), resolve)!;
+    expect(occurrence.getHours()).toBe(23);
+    expect(occurrence.getDate()).toBe(2); // next day
   });
 
   it("resolves a solar ref via the injected resolver", () => {
-    const d = nextOccurrence("sunset", at(12), resolve)!;
-    expect(d.getHours()).toBe(19);
-    expect(d.getMinutes()).toBe(30);
+    const occurrence = nextOccurrence("sunset", at(12), resolve)!;
+    expect(occurrence.getHours()).toBe(19);
+    expect(occurrence.getMinutes()).toBe(30);
   });
 
   it("returns null when the ref can't be resolved (solar not yet known)", () => {

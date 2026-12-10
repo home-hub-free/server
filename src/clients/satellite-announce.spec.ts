@@ -3,9 +3,9 @@
 // never fire a real announce. Mock axios + the logger so a delivery failure is
 // asserted without a real network call or console noise.
 const axiosPost = jest.fn((..._a: any[]) => Promise.resolve({ data: {} }));
-jest.mock("axios", () => ({ __esModule: true, default: { post: (...a: any[]) => axiosPost(...a) } }));
+jest.mock("axios", () => ({ __esModule: true, default: { post: (...args: any[]) => axiosPost(...args) } }));
 const logSpy = jest.fn();
-jest.mock("../logger", () => ({ log: (...a: any[]) => logSpy(...a), EVENT_TYPES: { error: "[ERROR]" } }));
+jest.mock("../logger", () => ({ log: (...args: any[]) => logSpy(...args), EVENT_TYPES: { error: "[ERROR]" } }));
 
 import { announceToZone } from "./satellite-announce";
 

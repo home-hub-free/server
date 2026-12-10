@@ -36,7 +36,7 @@ describe("channel projection (Stage 1 data-contract redesign)", () => {
         zone: "sala",
         value: { fan: true, water: false, target: 26, "room-temp": 29.5, "unit-temp": 31 },
       });
-      expect(channels.map((c) => [c.key, c.role, c.value])).toEqual([
+      expect(channels.map((channel) => [channel.key, channel.role, channel.value])).toEqual([
         ["fan", "actuator", true],
         ["water", "actuator", false],
         ["target", "setting", 26],
@@ -44,14 +44,14 @@ describe("channel projection (Stage 1 data-contract redesign)", () => {
         ["unit-temp", "sensor", 31],
       ]);
       // target is a setting with a sane bounded range; readings are read-only.
-      expect(channels.find((c) => c.key === "target")).toMatchObject({ unit: "C", range: { min: 16, max: 30, step: 1 } });
-      expect(channels.find((c) => c.key === "room-temp")).toMatchObject({ writable: false, unit: "C" });
+      expect(channels.find((channel) => channel.key === "target")).toMatchObject({ unit: "C", range: { min: 16, max: 30, step: 1 } });
+      expect(channels.find((channel) => channel.key === "room-temp")).toMatchObject({ writable: false, unit: "C" });
     });
 
     it("tolerates a missing/empty evap-cooler value object", () => {
       const channels = deviceToChannels({ id: "c2", deviceCategory: "evap-cooler", value: undefined });
       expect(channels).toHaveLength(5);
-      expect(channels.every((c) => c.value === false || c.value === 0)).toBe(true);
+      expect(channels.every((channel) => channel.value === false || channel.value === 0)).toBe(true);
     });
 
     it("projects a printer to two boolean sensors, ignoring its telemetry", () => {
@@ -60,12 +60,12 @@ describe("channel projection (Stage 1 data-contract redesign)", () => {
         deviceCategory: "printer",
         value: { state: "printing", printing: true, online: true, progress: 41.5, nozzle: 200.3, bed: 50 },
       });
-      expect(ch.map((c) => [c.key, c.kind, c.value])).toEqual([
+      expect(ch.map((channel) => [channel.key, channel.kind, channel.value])).toEqual([
         ["printing", "boolean", true],
         ["online", "boolean", true],
       ]);
       const idle = deviceToChannels({ id: "p1", deviceCategory: "printer", value: { state: "offline", online: false, progress: 0 } });
-      expect(idle.map((c) => c.value)).toEqual([false, false]);
+      expect(idle.map((channel) => channel.value)).toEqual([false, false]);
     });
 
     it("falls back to one generic channel for unknown categories", () => {
@@ -92,7 +92,7 @@ describe("channel projection (Stage 1 data-contract redesign)", () => {
 
     it("tolerates an empty temp/humidity reading", () => {
       const channels = sensorToChannels({ id: "th2", value: "", sensorType: "temp/humidity" });
-      expect(channels.map((c) => c.value)).toEqual([0, 0]);
+      expect(channels.map((channel) => channel.value)).toEqual([0, 0]);
     });
   });
 
@@ -284,7 +284,7 @@ describe("channel projection (Stage 1 data-contract redesign)", () => {
         value: { volume: 55, mic: true, eco: true, battery: 80, noise: true },
       });
       expect(specs).toHaveLength(6);
-      expect(specs.find((s) => s.key === "noise")).toMatchObject({
+      expect(specs.find((spec) => spec.key === "noise")).toMatchObject({
         role: "setting",
         kind: "boolean",
         writable: true,

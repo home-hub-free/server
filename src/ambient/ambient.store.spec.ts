@@ -9,13 +9,13 @@ beforeEach(() => __resetAmbient());
 
 describe("recordAmbient", () => {
   it("stores a valid ping and clamps levels into 0..1", () => {
-    const d = recordAmbient({ zone: "sala", noiseLevel: 1.7, activityLevel: -0.2, occupied: true });
-    expect(d).not.toBeNull();
-    expect(d!.zone).toBe("sala");
-    expect(d!.noiseLevel).toBe(1); // clamped down
-    expect(d!.activityLevel).toBe(0); // clamped up
-    expect(d!.occupied).toBe(true);
-    expect(typeof d!.observedAt).toBe("string");
+    const digest = recordAmbient({ zone: "sala", noiseLevel: 1.7, activityLevel: -0.2, occupied: true });
+    expect(digest).not.toBeNull();
+    expect(digest!.zone).toBe("sala");
+    expect(digest!.noiseLevel).toBe(1); // clamped down
+    expect(digest!.activityLevel).toBe(0); // clamped up
+    expect(digest!.occupied).toBe(true);
+    expect(typeof digest!.observedAt).toBe("string");
   });
 
   it("rejects a ping with no zone", () => {
@@ -24,10 +24,10 @@ describe("recordAmbient", () => {
   });
 
   it("omits non-numeric levels and non-boolean occupied (no misleading zeros)", () => {
-    const d = recordAmbient({ zone: "oficina", noiseLevel: "loud" as unknown, occupied: "yes" as unknown });
-    expect(d!.noiseLevel).toBeUndefined();
-    expect(d!.activityLevel).toBeUndefined();
-    expect(d!.occupied).toBeUndefined();
+    const digest = recordAmbient({ zone: "oficina", noiseLevel: "loud" as unknown, occupied: "yes" as unknown });
+    expect(digest!.noiseLevel).toBeUndefined();
+    expect(digest!.activityLevel).toBeUndefined();
+    expect(digest!.occupied).toBeUndefined();
   });
 
   it("a newer ping for a zone replaces the older one", () => {
@@ -55,8 +55,8 @@ describe("ambientByZone — freshness", () => {
 
 describe("background EMA — utterance/background channel split", () => {
   it("a background (untagged) ping's first-ever reading seeds `background` directly", () => {
-    const d = recordAmbient({ zone: "sala", noiseLevel: 0.4 }, 1000);
-    expect(d!.background).toBe(0.4);
+    const digest = recordAmbient({ zone: "sala", noiseLevel: 0.4 }, 1000);
+    expect(digest!.background).toBe(0.4);
   });
 
   it("a second background ping blends via EMA (α=0.3) instead of overwriting", () => {
@@ -70,21 +70,21 @@ describe("background EMA — utterance/background channel split", () => {
 
   it("an utterance-tagged ping does NOT move background, but still refreshes noiseLevel/observedAt", () => {
     recordAmbient({ zone: "sala", noiseLevel: 0.3 }, 1000);
-    const d = recordAmbient({ zone: "sala", noiseLevel: 0.9, utterance: true }, 2000);
-    expect(d!.background).toBe(0.3); // unchanged by the speech-loudness reading
-    expect(d!.noiseLevel).toBe(0.9); // digest still refreshes as today
-    expect(d!.observedAt).toBe(new Date(2000).toISOString());
+    const digest = recordAmbient({ zone: "sala", noiseLevel: 0.9, utterance: true }, 2000);
+    expect(digest!.background).toBe(0.3); // unchanged by the speech-loudness reading
+    expect(digest!.noiseLevel).toBe(0.9); // digest still refreshes as today
+    expect(digest!.observedAt).toBe(new Date(2000).toISOString());
   });
 
   it("a background ping with no usable noiseLevel leaves background unchanged", () => {
     recordAmbient({ zone: "sala", noiseLevel: 0.5 }, 1000);
-    const d = recordAmbient({ zone: "sala", activityLevel: 0.2 }, 2000);
-    expect(d!.background).toBe(0.5);
+    const digest = recordAmbient({ zone: "sala", activityLevel: 0.2 }, 2000);
+    expect(digest!.background).toBe(0.5);
   });
 
   it("a zone that has only ever heard utterance pings has no background reading", () => {
-    const d = recordAmbient({ zone: "oficina", noiseLevel: 0.6, utterance: true }, 1000);
-    expect(d!.background).toBeUndefined();
+    const digest = recordAmbient({ zone: "oficina", noiseLevel: 0.6, utterance: true }, 1000);
+    expect(digest!.background).toBeUndefined();
   });
 
   it("TTL expiry drops noiseLevel AND background together (no separate lifetime)", () => {
