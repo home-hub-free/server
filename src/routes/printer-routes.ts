@@ -108,6 +108,30 @@ function audit(node: PrinterNode, request: Request, action: string, detail = "")
   log(EVENT_TYPES.info, [`printer ${node.id}: ${action}${detail ? ` ${detail}` : ""} by ${actor(request)}`]);
 }
 
+// ── G-code library ────────────────────────────────────────────────────────
+// Upload: the request body is the G-code itself (any content type but JSON, which
+// the global body parser would swallow); it is streamed straight to the node.
+async function uploadPrintFile(request: Request, response: Response) {
+  const node = printerNode(request, response);
+  if (!node) return;
+  const name = String(request.query.name || "");
+  if (!name) {
+    response.status(400).send({ error: "name is required" });
+    return;
+  }
+  const headers: Record<string, string> = { "Content-Type": "application/octet-stream" };
+  if (request.headers["content-length"]) headers["Content-Length"] = String(request.headers["content-length"]);
+  const saved = await forward(node, response, "post", "/files", { params: { name }, data: request, headers });
+  if (saved) audit(node, request, "uploaded", saved.name);
+}
+
+async function deletePrintFile(request: Request, response: Response) {
+  const node = printerNode(request, response);
+  if (!node) return;
+  const done = await forward(node, response, "delete", `/files/${encodeURIComponent(request.params.name)}`);
+  if (done) audit(node, request, "deleted", request.params.name);
+}
+
 export function initPrinterRoutes(app: Express) {
   // ── Reads (open) ──────────────────────────────────────────────────────────
   for (const path of ["status", "files", "history", "sd-list", "power"]) {
@@ -154,29 +178,8 @@ export function initPrinterRoutes(app: Express) {
     });
   }
 
-  // ── G-code library ────────────────────────────────────────────────────────
-  // Upload: the request body is the G-code itself (any content type but JSON, which
-  // the global body parser would swallow); it is streamed straight to the node.
-  app.post("/printer/:id/files", requireAuth, async (request, response) => {
-    const node = printerNode(request, response);
-    if (!node) return;
-    const name = String(request.query.name || "");
-    if (!name) {
-      response.status(400).send({ error: "name is required" });
-      return;
-    }
-    const headers: Record<string, string> = { "Content-Type": "application/octet-stream" };
-    if (request.headers["content-length"]) headers["Content-Length"] = String(request.headers["content-length"]);
-    const saved = await forward(node, response, "post", "/files", { params: { name }, data: request, headers });
-    if (saved) audit(node, request, "uploaded", saved.name);
-  });
-
-  app.delete("/printer/:id/files/:name", requireAuth, async (request, response) => {
-    const node = printerNode(request, response);
-    if (!node) return;
-    const done = await forward(node, response, "delete", `/files/${encodeURIComponent(request.params.name)}`);
-    if (done) audit(node, request, "deleted", request.params.name);
-  });
+  app.post("/printer/:id/files", requireAuth, uploadPrintFile);
+  app.delete("/printer/:id/files/:name", requireAuth, deletePrintFile);
 
   // ── Actions ───────────────────────────────────────────────────────────────
   // Each takes its arguments in the JSON body and passes them on as the node's

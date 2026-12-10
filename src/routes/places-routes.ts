@@ -1,5 +1,20 @@
-import { Express } from 'express';
+import { Express, Request, Response } from 'express';
 import { resolvePlace, refreshPlace } from '../handlers/places.handler';
+
+async function resolvePlaceQuery(request: Request, response: Response) {
+  const query = typeof request.query.q === 'string' ? request.query.q.trim() : '';
+  if (!query) {
+    response.send({ ok: true, place: null });
+    return;
+  }
+  const place = await resolvePlace(query).catch(() => null);
+  response.send({ ok: true, place });
+}
+
+async function refreshPlaceById(request: Request, response: Response) {
+  const place = await refreshPlace(request.params.placeId).catch(() => null);
+  response.send({ ok: true, place });
+}
 
 /**
  * GET /places/* — hub-side Places adapter surface (docs/plans/PLACES_ADAPTER.md).
@@ -11,18 +26,6 @@ import { resolvePlace, refreshPlace } from '../handlers/places.handler';
  * never throw regardless of live-key state.
  */
 export function initPlacesRoutes(app: Express) {
-  app.get('/places/resolve', async (request, response) => {
-    const query = typeof request.query.q === 'string' ? request.query.q.trim() : '';
-    if (!query) {
-      response.send({ ok: true, place: null });
-      return;
-    }
-    const place = await resolvePlace(query).catch(() => null);
-    response.send({ ok: true, place });
-  });
-
-  app.get('/places/:placeId/refresh', async (request, response) => {
-    const place = await refreshPlace(request.params.placeId).catch(() => null);
-    response.send({ ok: true, place });
-  });
+  app.get('/places/resolve', resolvePlaceQuery);
+  app.get('/places/:placeId/refresh', refreshPlaceById);
 }

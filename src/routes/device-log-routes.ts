@@ -1,41 +1,45 @@
-import { Express } from "express";
+import { Express, Request, Response } from "express";
 import { addDeviceLog, getDeviceLogs } from "../handlers/device-log.handler";
 import { log, EVENT_TYPES } from "../logger";
 
+// Devices POST diagnostic log lines here (HomeHubDevice::log()). Built for
+// devices with no usable USB serial console — e.g. the presence-sensor, whose
+// UART0 is the radar. Body: { id, name?, level?, msg, ms? }.
+function receiveDeviceLog(request: Request, response: Response) {
+  const { id, name, level, msg, ms } = request.body || {};
+  if (id === undefined || msg === undefined) {
+    return response.send(false);
+  }
+  addDeviceLog({
+    id: String(id),
+    name,
+    level: level || "info",
+    msg: String(msg),
+    ms: typeof ms === "number" ? ms : undefined,
+  });
+  response.send(true);
+}
+
+// Backlog for the ops page (and any tooling). ?id= filters to one device,
+// ?limit= caps the number of lines returned (most recent).
+function readDeviceLogs(request: Request, response: Response) {
+  const id = request.query.id ? String(request.query.id) : undefined;
+  const limit = request.query.limit
+    ? parseInt(String(request.query.limit), 10)
+    : 200;
+  response.send(getDeviceLogs(id, limit));
+}
+
+// The ops page itself: a self-contained live log viewer. Served by the hub so
+// it needs no dashboard build/deploy and works on the Pi immediately.
+function serveLogPage(_request: Request, response: Response) {
+  response.type("html").send(OPS_PAGE);
+}
+
 export function initDeviceLogRoutes(app: Express) {
-  // Devices POST diagnostic log lines here (HomeHubDevice::log()). Built for
-  // devices with no usable USB serial console — e.g. the presence-sensor, whose
-  // UART0 is the radar. Body: { id, name?, level?, msg, ms? }.
-  app.post("/device-log", (request, response) => {
-    const { id, name, level, msg, ms } = request.body || {};
-    if (id === undefined || msg === undefined) {
-      return response.send(false);
-    }
-    addDeviceLog({
-      id: String(id),
-      name,
-      level: level || "info",
-      msg: String(msg),
-      ms: typeof ms === "number" ? ms : undefined,
-    });
-    response.send(true);
-  });
-
-  // Backlog for the ops page (and any tooling). ?id= filters to one device,
-  // ?limit= caps the number of lines returned (most recent).
-  app.get("/device-logs", (request, response) => {
-    const id = request.query.id ? String(request.query.id) : undefined;
-    const limit = request.query.limit
-      ? parseInt(String(request.query.limit), 10)
-      : 200;
-    response.send(getDeviceLogs(id, limit));
-  });
-
-  // The ops page itself: a self-contained live log viewer. Served by the hub so
-  // it needs no dashboard build/deploy and works on the Pi immediately.
-  app.get("/ops", (_request, response) => {
-    response.type("html").send(OPS_PAGE);
-  });
+  app.post("/device-log", receiveDeviceLog);
+  app.get("/device-logs", readDeviceLogs);
+  app.get("/ops", serveLogPage);
 
   log(EVENT_TYPES.info, ["device-log routes ready — ops page at /ops"]);
 }

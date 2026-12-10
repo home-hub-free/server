@@ -148,53 +148,55 @@ function chipMismatch(bin: Buffer, chip: string | null): string | null {
   return built ? null : "image is for esp8266";
 }
 
-export function initFirmwareRoutes(app: Express) {
-  app.get("/firmware/:category", (request: Request, response: Response) => {
-    const category = request.params.category;
-    const rawChip = typeof request.query.chip === "string" ? request.query.chip.toLowerCase() : "";
-    if (rawChip && !/^[a-z0-9]+$/.test(rawChip)) {
-      return response.status(400).send("bad chip");
-    }
-    // Express lower-cases header names; ESP sends x-ESP8266-version / x-ESP32-version.
-    const esp8266Version = request.headers["x-esp8266-version"] as string | undefined;
-    const chip = rawChip || (esp8266Version !== undefined ? "esp8266" : null);
+function serveFirmware(request: Request, response: Response) {
+  const category = request.params.category;
+  const rawChip = typeof request.query.chip === "string" ? request.query.chip.toLowerCase() : "";
+  if (rawChip && !/^[a-z0-9]+$/.test(rawChip)) {
+    return response.status(400).send("bad chip");
+  }
+  // Express lower-cases header names; ESP sends x-ESP8266-version / x-ESP32-version.
+  const esp8266Version = request.headers["x-esp8266-version"] as string | undefined;
+  const chip = rawChip || (esp8266Version !== undefined ? "esp8266" : null);
 
-    const manifest = readManifest();
-    const trial = pickTrial(category, chip, request.ip);
-    const pick = trial ?? pickBuild(category, chip, manifest);
-    if (!pick) {
-      return response.status(404).send("no firmware published for category");
-    }
-    const published = trial ? trial.version : manifest[pick.key];
+  const manifest = readManifest();
+  const trial = pickTrial(category, chip, request.ip);
+  const pick = trial ?? pickBuild(category, chip, manifest);
+  if (!pick) {
+    return response.status(404).send("no firmware published for category");
+  }
+  const published = trial ? trial.version : manifest[pick.key];
 
-    const current = esp8266Version || (request.headers["x-esp32-version"] as string) || "";
+  const current = esp8266Version || (request.headers["x-esp32-version"] as string) || "";
 
-    if (current && current === published) {
-      return response.status(304).end();
-    }
+  if (current && current === published) {
+    return response.status(304).end();
+  }
 
-    const bin = fs.readFileSync(pick.binPath);
-    const mismatch = chipMismatch(bin, chip);
-    if (mismatch) {
-      log(EVENT_TYPES.error, [
-        `OTA refused: ${pick.key} ${published} for a ${chip ?? "esp32-family"} requester (${mismatch})`,
-      ]);
-      return response.status(409).send(`firmware chip mismatch: ${mismatch}`);
-    }
-
-    const md5 = crypto.createHash("md5").update(bin).digest("hex");
-    // Delivery record: a device is pulling a new build (current -> published).
-    log(EVENT_TYPES.info, [
-      `OTA: serving ${pick.key} v${published} (${bin.length} bytes) to ${request.ip}` +
-        (current ? ` [was v${current}]` : ""),
+  const bin = fs.readFileSync(pick.binPath);
+  const mismatch = chipMismatch(bin, chip);
+  if (mismatch) {
+    log(EVENT_TYPES.error, [
+      `OTA refused: ${pick.key} ${published} for a ${chip ?? "esp32-family"} requester (${mismatch})`,
     ]);
-    response.setHeader("Content-Type", "application/octet-stream");
-    response.setHeader("Content-Length", bin.length);
-    response.setHeader(
-      "Content-Disposition",
-      `attachment; filename=${category}.bin`
-    );
-    response.setHeader("x-MD5", md5);
-    return response.send(bin);
-  });
+    return response.status(409).send(`firmware chip mismatch: ${mismatch}`);
+  }
+
+  const md5 = crypto.createHash("md5").update(bin).digest("hex");
+  // Delivery record: a device is pulling a new build (current -> published).
+  log(EVENT_TYPES.info, [
+    `OTA: serving ${pick.key} v${published} (${bin.length} bytes) to ${request.ip}` +
+      (current ? ` [was v${current}]` : ""),
+  ]);
+  response.setHeader("Content-Type", "application/octet-stream");
+  response.setHeader("Content-Length", bin.length);
+  response.setHeader(
+    "Content-Disposition",
+    `attachment; filename=${category}.bin`
+  );
+  response.setHeader("x-MD5", md5);
+  return response.send(bin);
+}
+
+export function initFirmwareRoutes(app: Express) {
+  app.get("/firmware/:category", serveFirmware);
 }

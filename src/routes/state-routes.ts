@@ -7,7 +7,7 @@
  *
  * Keep the payload compact and structured — every byte ends up in the prompt.
  */
-import type { Express } from "express";
+import type { Express, Request, Response } from "express";
 import { deviceNodes, sensorNodes } from "../handlers/node.handler";
 import { EffectsDB } from "./effects-routes";
 import { forecast, astro, weatherLastUpdated } from "../handlers/forecast.handler";
@@ -104,136 +104,143 @@ function ambientWithGain(now: number): Record<string, AmbientDigest & { speakGai
   return out;
 }
 
+function readState(_req: Request, res: Response) {
+  const now = new Date();
+  const deviceSnaps: DeviceSnap[] = deviceNodes().map((device) => ({
+    id: device.id,
+    name: device.name,
+    category: device.category,
+    value: device.value,
+    zone: device.zone || undefined,
+    unit: device.unit || undefined,
+    manual: device.manual,
+    operationalRanges: device.operationalRanges || [],
+    online: !!device.ip,
+    lastPingMs: device.lastPing ? now.getTime() - new Date(device.lastPing).getTime() : -1,
+  }));
+
+  const sensorSnaps: SensorSnap[] = sensorNodes().map((sensor) => ({
+    id: sensor.id,
+    name: sensor.name,
+    type: sensor.type,
+    sensorType: sensor.category,
+    value: sensor.value,
+    zone: sensor.zone || undefined,
+    unit: sensor.unit || undefined,
+  }));
+
+  const zones = Array.from(
+    new Set(
+      [...deviceSnaps, ...sensorSnaps]
+        .map((snap) => snap.zone)
+        .filter((zone): zone is string => !!zone),
+    ),
+  ).sort();
+
+  res.json({
+    ok: true,
+    now: localISO(now),
+    dayPart: dayPart(now),
+    hour: now.getHours(),
+    zones,
+    devices: deviceSnaps,
+    sensors: sensorSnaps,
+    // Dynamic shape WITH each rule's id + enabled flag, so the reader can name one to disable/delete
+    // (the dashboard uses /get-effects*).
+    effects: EffectsDB.summaries(),
+    weather: weatherSnap(),
+    // Per-zone ambient perception digest (satellite volume/activity). Fresh zones only (TTL-pruned).
+    // Empty {} until a producer pings POST /ambient. Each entry also carries `speakGain` (additive) —
+    // the ADAPTIVE_SPEAK_VOLUME plan's per-zone reply-volume multiplier; Node-RED's delivery seam is
+    // the consumer. `rooms` below is additive too.
+    ambient: ambientWithGain(now.getTime()),
+    // FUSED per-zone world-model (PERCEPTION_TO_AGENT_PLAN §3.1): camera roster (who/how-many) + ambient
+    // (activity/noise) + PIR (fallback occupancy), reconciled into one "who's around" digest. Only zones with a fresh source appear. See ambient/room-digest.ts.
+    rooms: liveRooms(now.getTime()),
+    // Who is home and whether the house is empty (home/driver.ts); absent while the hub is not watching (a sim hub).
+    ...(homeNow(now.getTime()) ? { home: homeNow(now.getTime()) } : {}),
+  });
+}
+
+// Producer seam for ambient perception: the voice satellites (room volume/noise) and, later, the
+// camera world-model (occupancy/activity) POST a per-zone digest here. Ephemeral + best-effort (TTL,
+// never persisted) — a reporting route like the ESP fleet's, so it stays open (no auth). The reader
+// reads the aggregate back inside GET /state. See ambient.store.ts.
+function receiveAmbient(req: Request, res: Response) {
+  const digest = recordAmbient(req.body ?? {});
+  if (!digest) {
+    res.status(400).json({ ok: false, error: "ambient ping requires a non-empty 'zone'" });
+    return;
+  }
+  res.json({ ok: true, ambient: digest });
+}
+
+// Per-zone occupancy derived from the presence/motion sensors — a clean "who/what is where" the
+// reader can read directly instead of inferring it from raw sensor rows. A zone is `occupied` when
+// ANY of its presence/motion sensors reads true. Sensors with no zone are grouped under "(unzoned)".
+function readPresence(req: Request, res: Response) {
+  const zoneParam = typeof req.query.zone === "string" ? req.query.zone.trim().toLowerCase() : undefined;
+  const zones = [...presenceByZone().values()]
+    .filter((entry) => !zoneParam || entry.zone.toLowerCase() === zoneParam)
+    .sort((first, second) => first.zone.localeCompare(second.zone));
+  res.json({ ok: true, anyoneHome: zones.some((entry) => entry.occupied), zones });
+}
+
+// Producer seam for the camera world-model: the vision-service POSTs a per-zone occupancy+identity
+// digest here on every salient change (PERCEPTION_TO_AGENT_PLAN §3.1). Like /ambient it's ephemeral +
+// best-effort (TTL, never persisted) and stays OPEN (a reporting route, like the ESP fleet) — only
+// resolved identity crosses, never embeddings. The hub FUSES it into GET /state `rooms`. See
+// ambient/vision.store.ts.
+function receivePerception(req: Request, res: Response) {
+  const digest = recordVision(req.body ?? {});
+  if (!digest) {
+    res.status(400).json({ ok: false, error: "perception push requires a non-empty 'zone'" });
+    return;
+  }
+  res.json({ ok: true, vision: digest });
+}
+
+// Producer seam for recognised voices: the listen service POSTs here each time a satellite clip is
+// recognised as a household member's own voice. It names a person, so unlike /perception it needs the
+// service token. Ephemeral (TTL, never persisted); the hub FUSES it into `rooms`. See ambient/voice.store.ts.
+function receiveVoicePresence(req: Request, res: Response) {
+  const heard = recordVoice(req.body ?? {});
+  if (!heard) {
+    res.status(400).json({ ok: false, error: "voice presence requires a 'zone' and an 'id'" });
+    return;
+  }
+  res.json({ ok: true, heard });
+}
+
+// Fused per-zone "who's around" world-model — the reader reads THIS instead of
+// raw PIR, so it can answer "Juan y alguien que no reconozco", not just "occupied" (PERCEPTION_TO_AGENT
+// _PLAN §3.1). Camera roster (who/how-many) ⊕ ambient (activity/noise) ⊕ PIR (fallback
+// occupancy). Degrades to PIR-only occupancy when no camera covers a zone. Pass ?zone= for one room
+// (then `occupied` is a definitive boolean — an absent zone means nobody there).
+function readRooms(req: Request, res: Response) {
+  const zoneParam = typeof req.query.zone === "string" ? req.query.zone.trim() : undefined;
+  const fused = liveRooms(Date.now());
+  let rooms = Object.values(fused).sort((first, second) => first.zone.localeCompare(second.zone));
+  if (zoneParam) {
+    const zl = zoneParam.toLowerCase();
+    rooms = rooms.filter((room) => room.zone.toLowerCase() === zl);
+  }
+  const people = rooms.flatMap((room) => (room.people ?? []).map((person) => ({ zone: room.zone, ...person })));
+  const out: Record<string, unknown> = {
+    ok: true,
+    anyoneHome: rooms.some((room) => room.occupied),
+    rooms,
+    people,
+  };
+  if (zoneParam) out.occupied = rooms.some((room) => room.occupied); // definitive answer for one room
+  res.json(out);
+}
+
 export function initStateRoutes(app: Express): void {
-  app.get("/state", (_req, res) => {
-    const now = new Date();
-    const deviceSnaps: DeviceSnap[] = deviceNodes().map((device) => ({
-      id: device.id,
-      name: device.name,
-      category: device.category,
-      value: device.value,
-      zone: device.zone || undefined,
-      unit: device.unit || undefined,
-      manual: device.manual,
-      operationalRanges: device.operationalRanges || [],
-      online: !!device.ip,
-      lastPingMs: device.lastPing ? now.getTime() - new Date(device.lastPing).getTime() : -1,
-    }));
-
-    const sensorSnaps: SensorSnap[] = sensorNodes().map((sensor) => ({
-      id: sensor.id,
-      name: sensor.name,
-      type: sensor.type,
-      sensorType: sensor.category,
-      value: sensor.value,
-      zone: sensor.zone || undefined,
-      unit: sensor.unit || undefined,
-    }));
-
-    const zones = Array.from(
-      new Set(
-        [...deviceSnaps, ...sensorSnaps]
-          .map((snap) => snap.zone)
-          .filter((zone): zone is string => !!zone),
-      ),
-    ).sort();
-
-    res.json({
-      ok: true,
-      now: localISO(now),
-      dayPart: dayPart(now),
-      hour: now.getHours(),
-      zones,
-      devices: deviceSnaps,
-      sensors: sensorSnaps,
-      // Dynamic shape WITH each rule's id + enabled flag, so the reader can name one to disable/delete
-      // (the dashboard uses /get-effects*).
-      effects: EffectsDB.summaries(),
-      weather: weatherSnap(),
-      // Per-zone ambient perception digest (satellite volume/activity). Fresh zones only (TTL-pruned).
-      // Empty {} until a producer pings POST /ambient. Each entry also carries `speakGain` (additive) —
-      // the ADAPTIVE_SPEAK_VOLUME plan's per-zone reply-volume multiplier; Node-RED's delivery seam is
-      // the consumer. `rooms` below is additive too.
-      ambient: ambientWithGain(now.getTime()),
-      // FUSED per-zone world-model (PERCEPTION_TO_AGENT_PLAN §3.1): camera roster (who/how-many) + ambient
-      // (activity/noise) + PIR (fallback occupancy), reconciled into one "who's around" digest. Only zones with a fresh source appear. See ambient/room-digest.ts.
-      rooms: liveRooms(now.getTime()),
-      // Who is home and whether the house is empty (home/driver.ts); absent while the hub is not watching (a sim hub).
-      ...(homeNow(now.getTime()) ? { home: homeNow(now.getTime()) } : {}),
-    });
-  });
-
-  // Producer seam for ambient perception: the voice satellites (room volume/noise) and, later, the
-  // camera world-model (occupancy/activity) POST a per-zone digest here. Ephemeral + best-effort (TTL,
-  // never persisted) — a reporting route like the ESP fleet's, so it stays open (no auth). The reader
-  // reads the aggregate back inside GET /state. See ambient.store.ts.
-  app.post("/ambient", (req, res) => {
-    const digest = recordAmbient(req.body ?? {});
-    if (!digest) {
-      res.status(400).json({ ok: false, error: "ambient ping requires a non-empty 'zone'" });
-      return;
-    }
-    res.json({ ok: true, ambient: digest });
-  });
-
-  // Per-zone occupancy derived from the presence/motion sensors — a clean "who/what is where" the
-  // reader can read directly instead of inferring it from raw sensor rows. A zone is `occupied` when
-  // ANY of its presence/motion sensors reads true. Sensors with no zone are grouped under "(unzoned)".
-  app.get("/presence", (req, res) => {
-    const zoneParam = typeof req.query.zone === "string" ? req.query.zone.trim().toLowerCase() : undefined;
-    const zones = [...presenceByZone().values()]
-      .filter((entry) => !zoneParam || entry.zone.toLowerCase() === zoneParam)
-      .sort((first, second) => first.zone.localeCompare(second.zone));
-    res.json({ ok: true, anyoneHome: zones.some((entry) => entry.occupied), zones });
-  });
-
-  // Producer seam for the camera world-model: the vision-service POSTs a per-zone occupancy+identity
-  // digest here on every salient change (PERCEPTION_TO_AGENT_PLAN §3.1). Like /ambient it's ephemeral +
-  // best-effort (TTL, never persisted) and stays OPEN (a reporting route, like the ESP fleet) — only
-  // resolved identity crosses, never embeddings. The hub FUSES it into GET /state `rooms`. See
-  // ambient/vision.store.ts.
-  app.post("/perception", (req, res) => {
-    const digest = recordVision(req.body ?? {});
-    if (!digest) {
-      res.status(400).json({ ok: false, error: "perception push requires a non-empty 'zone'" });
-      return;
-    }
-    res.json({ ok: true, vision: digest });
-  });
-
-  // Producer seam for recognised voices: the listen service POSTs here each time a satellite clip is
-  // recognised as a household member's own voice. It names a person, so unlike /perception it needs the
-  // service token. Ephemeral (TTL, never persisted); the hub FUSES it into `rooms`. See ambient/voice.store.ts.
-  app.post("/voice-presence", requireAuth, (req, res) => {
-    const heard = recordVoice(req.body ?? {});
-    if (!heard) {
-      res.status(400).json({ ok: false, error: "voice presence requires a 'zone' and an 'id'" });
-      return;
-    }
-    res.json({ ok: true, heard });
-  });
-
-  // Fused per-zone "who's around" world-model — the reader reads THIS instead of
-  // raw PIR, so it can answer "Juan y alguien que no reconozco", not just "occupied" (PERCEPTION_TO_AGENT
-  // _PLAN §3.1). Camera roster (who/how-many) ⊕ ambient (activity/noise) ⊕ PIR (fallback
-  // occupancy). Degrades to PIR-only occupancy when no camera covers a zone. Pass ?zone= for one room
-  // (then `occupied` is a definitive boolean — an absent zone means nobody there).
-  app.get("/rooms", (req, res) => {
-    const zoneParam = typeof req.query.zone === "string" ? req.query.zone.trim() : undefined;
-    const fused = liveRooms(Date.now());
-    let rooms = Object.values(fused).sort((first, second) => first.zone.localeCompare(second.zone));
-    if (zoneParam) {
-      const zl = zoneParam.toLowerCase();
-      rooms = rooms.filter((room) => room.zone.toLowerCase() === zl);
-    }
-    const people = rooms.flatMap((room) => (room.people ?? []).map((person) => ({ zone: room.zone, ...person })));
-    const out: Record<string, unknown> = {
-      ok: true,
-      anyoneHome: rooms.some((room) => room.occupied),
-      rooms,
-      people,
-    };
-    if (zoneParam) out.occupied = rooms.some((room) => room.occupied); // definitive answer for one room
-    res.json(out);
-  });
+  app.get("/state", readState);
+  app.post("/ambient", receiveAmbient);
+  app.get("/presence", readPresence);
+  app.post("/perception", receivePerception);
+  app.post("/voice-presence", requireAuth, receiveVoicePresence);
+  app.get("/rooms", readRooms);
 }

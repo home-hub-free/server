@@ -1,4 +1,4 @@
-import { Express } from "express";
+import { Express, Request, Response } from "express";
 import { EffectsRepo, IEffect } from "../db/effects.repo";
 import { NormalizedEffect, normalizeEffect } from "../db/effects-normalize";
 import type { Effect } from "../automation/effect.model";
@@ -104,115 +104,124 @@ export function setOnEffectsChanged(fn: () => void): void {
   onEffectsChanged = fn;
 }
 
+// Dynamic contract (EFFECTS_DYNAMIC §2) — whole `trigger + arms` rules. Served via
+// summaries() so each rule carries its stable row id + enabled flag: the dashboard
+// management UI needs that to disable/delete a specific rule, and it's the same id
+// space the reader uses (/state + /delete-effect + /set-effect-enabled). The id is
+// additive — runtime callers read trigger/arms in-process via getAll(), not this route.
+// Temporary rules that already fired or lapsed stay a day (for the voice layer, `?all=1`) but are
+// not shown to the dashboard as live rules.
+function listDynamicEffects(request: Request, response: Response) {
+  const now = Date.now();
+  const live = (effect: { once?: boolean; firedAt?: string | null; expiresAt?: string | null }) =>
+    !effect.once || (!effect.firedAt && !(effect.expiresAt && Date.parse(effect.expiresAt) <= now));
+  const all = EffectsDB.summaries();
+  response.send(request.query?.all ? all : all.filter(live));
+}
+
+// Normalized flat view — single-arm rules only (multi-arm rules have no flat form).
+function listNormalizedEffects(request: Request, response: Response) {
+  response.send(EffectsDB.getNormalized());
+}
+
+// Denormalized view for edges that speak `IEffect`.
+function listEffects(request: Request, response: Response) {
+  response.send(EffectsDB.get("effects") || []);
+}
+
+// Replace the full rule list. Each item is a dynamic `trigger + arms` rule or a flat
+// `when → set` DTO (back-compat); both are stored as dynamic Effects. Bulk replace
+// dedupes the incoming list silently (D2: first occurrence wins, no 409 — a caller
+// replacing the whole list isn't "adding a duplicate", it's stating the new truth)
+// and does NOT run D10 validation (unchanged blind-write contract for this route).
+function replaceEffects(request: Request, response: Response) {
+  const { effects } = request.body;
+  const parsed: Effect[] = (effects || []).map(toEffect);
+  const deduped: Effect[] = [];
+  const seen = new Set<string>();
+  for (const effect of parsed) {
+    const key = canonicalEffect(effect);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    deduped.push(effect);
+  }
+  EffectsDB.setAll(deduped);
+  onEffectsChanged();
+  response.send(true);
+}
+
+// Append one rule (dynamic `trigger + arms` or a flat DTO). D10 validation first
+// (400 on a bad time or an empty arm list), then the D2 duplicate guard (409 with
+// the existing row's id) — the response shape gaining `{ok, id}` instead of a bare
+// `true` is additive; the dashboard ignores the body.
+function addEffect(request: Request, response: Response) {
+  const { effect } = request.body;
+  const parsed = toEffect(effect);
+
+  const invalid = validateEffect(parsed);
+  if (invalid) return response.status(400).send({ ok: false, error: invalid });
+
+  const existingId = EffectsDB.findDuplicate(parsed);
+  if (existingId !== null) {
+    return response.status(409).send({ ok: false, duplicate: true, existingId });
+  }
+
+  const id = EffectsDB.add(parsed);
+  onEffectsChanged();
+  response.send({ ok: true, id });
+}
+
+// Replace ONE rule in place by id (the edit counterpart of /set-effect's append). The dashboard
+// sends the id of the rule being edited plus the full new `trigger + arms` rule; the row keeps its
+// id + list position so the management view doesn't reshuffle on every tweak. Same D10 validation
+// + D2 duplicate guard as /set-effect, but findDuplicate excludes this row's own id — editing a
+// rule back to its own current shape (or any shape no OTHER rule already has) is never a 409.
+function updateEffect(request: Request, response: Response) {
+  const id = Number(request.body?.id);
+  if (!Number.isInteger(id)) return response.status(400).send({ ok: false, error: "numeric id required" });
+
+  const parsed = toEffect(request.body?.effect);
+
+  const invalid = validateEffect(parsed);
+  if (invalid) return response.status(400).send({ ok: false, error: invalid });
+
+  const existingId = EffectsDB.findDuplicate(parsed, id);
+  if (existingId !== null) {
+    return response.status(409).send({ ok: false, duplicate: true, existingId });
+  }
+
+  const updated = EffectsDB.update(id, parsed);
+  if (updated) onEffectsChanged();
+  response.send({ ok: updated, id });
+}
+
+// Delete ONE rule by its id (the symmetric undo of /set-effect — lets the assistant remove an
+// automation by voice instead of the all-or-nothing /set-effects replace). id comes from /state.
+function deleteEffect(request: Request, response: Response) {
+  const id = Number(request.body?.id);
+  if (!Number.isInteger(id)) return response.status(400).send({ ok: false, error: "numeric id required" });
+  const removed = EffectsDB.delete(id);
+  if (removed) onEffectsChanged();
+  response.send({ ok: removed, id });
+}
+
+// Enable/disable ONE rule by id without deleting it (a reversible "turn this automation off").
+function setEffectEnabled(request: Request, response: Response) {
+  const id = Number(request.body?.id);
+  const enabled = request.body?.enabled !== false; // default true
+  if (!Number.isInteger(id)) return response.status(400).send({ ok: false, error: "numeric id required" });
+  const changed = EffectsDB.setEnabled(id, enabled);
+  if (changed) onEffectsChanged();
+  response.send({ ok: changed, id, enabled });
+}
+
 export function initEffectsRoutes(app: Express) {
-  // Dynamic contract (EFFECTS_DYNAMIC §2) — whole `trigger + arms` rules. Served via
-  // summaries() so each rule carries its stable row id + enabled flag: the dashboard
-  // management UI needs that to disable/delete a specific rule, and it's the same id
-  // space the reader uses (/state + /delete-effect + /set-effect-enabled). The id is
-  // additive — runtime callers read trigger/arms in-process via getAll(), not this route.
-  // Temporary rules that already fired or lapsed stay a day (for the voice layer, `?all=1`) but are
-  // not shown to the dashboard as live rules.
-  app.get("/get-effects-dynamic", (request, response) => {
-    const now = Date.now();
-    const live = (effect: { once?: boolean; firedAt?: string | null; expiresAt?: string | null }) =>
-      !effect.once || (!effect.firedAt && !(effect.expiresAt && Date.parse(effect.expiresAt) <= now));
-    const all = EffectsDB.summaries();
-    response.send(request.query?.all ? all : all.filter(live));
-  });
-
-  // Normalized flat view — single-arm rules only (multi-arm rules have no flat form).
-  app.get("/get-effects-normalized", (request, response) => {
-    response.send(EffectsDB.getNormalized());
-  });
-
-  // Denormalized view for edges that speak `IEffect`.
-  app.get("/get-effects", (request, response) => {
-    response.send(EffectsDB.get("effects") || []);
-  });
-
-  // Replace the full rule list. Each item is a dynamic `trigger + arms` rule or a flat
-  // `when → set` DTO (back-compat); both are stored as dynamic Effects. Bulk replace
-  // dedupes the incoming list silently (D2: first occurrence wins, no 409 — a caller
-  // replacing the whole list isn't "adding a duplicate", it's stating the new truth)
-  // and does NOT run D10 validation (unchanged blind-write contract for this route).
-  app.post("/set-effects", requireAuth, (request, response) => {
-    const { effects } = request.body;
-    const parsed: Effect[] = (effects || []).map(toEffect);
-    const deduped: Effect[] = [];
-    const seen = new Set<string>();
-    for (const effect of parsed) {
-      const key = canonicalEffect(effect);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      deduped.push(effect);
-    }
-    EffectsDB.setAll(deduped);
-    onEffectsChanged();
-    response.send(true);
-  });
-
-  // Append one rule (dynamic `trigger + arms` or a flat DTO). D10 validation first
-  // (400 on a bad time or an empty arm list), then the D2 duplicate guard (409 with
-  // the existing row's id) — the response shape gaining `{ok, id}` instead of a bare
-  // `true` is additive; the dashboard ignores the body.
-  app.post("/set-effect", requireAuth, (request, response) => {
-    const { effect } = request.body;
-    const parsed = toEffect(effect);
-
-    const invalid = validateEffect(parsed);
-    if (invalid) return response.status(400).send({ ok: false, error: invalid });
-
-    const existingId = EffectsDB.findDuplicate(parsed);
-    if (existingId !== null) {
-      return response.status(409).send({ ok: false, duplicate: true, existingId });
-    }
-
-    const id = EffectsDB.add(parsed);
-    onEffectsChanged();
-    response.send({ ok: true, id });
-  });
-
-  // Replace ONE rule in place by id (the edit counterpart of /set-effect's append). The dashboard
-  // sends the id of the rule being edited plus the full new `trigger + arms` rule; the row keeps its
-  // id + list position so the management view doesn't reshuffle on every tweak. Same D10 validation
-  // + D2 duplicate guard as /set-effect, but findDuplicate excludes this row's own id — editing a
-  // rule back to its own current shape (or any shape no OTHER rule already has) is never a 409.
-  app.post("/update-effect", requireAuth, (request, response) => {
-    const id = Number(request.body?.id);
-    if (!Number.isInteger(id)) return response.status(400).send({ ok: false, error: "numeric id required" });
-
-    const parsed = toEffect(request.body?.effect);
-
-    const invalid = validateEffect(parsed);
-    if (invalid) return response.status(400).send({ ok: false, error: invalid });
-
-    const existingId = EffectsDB.findDuplicate(parsed, id);
-    if (existingId !== null) {
-      return response.status(409).send({ ok: false, duplicate: true, existingId });
-    }
-
-    const updated = EffectsDB.update(id, parsed);
-    if (updated) onEffectsChanged();
-    response.send({ ok: updated, id });
-  });
-
-  // Delete ONE rule by its id (the symmetric undo of /set-effect — lets the assistant remove an
-  // automation by voice instead of the all-or-nothing /set-effects replace). id comes from /state.
-  app.post("/delete-effect", requireAuth, (request, response) => {
-    const id = Number(request.body?.id);
-    if (!Number.isInteger(id)) return response.status(400).send({ ok: false, error: "numeric id required" });
-    const removed = EffectsDB.delete(id);
-    if (removed) onEffectsChanged();
-    response.send({ ok: removed, id });
-  });
-
-  // Enable/disable ONE rule by id without deleting it (a reversible "turn this automation off").
-  app.post("/set-effect-enabled", requireAuth, (request, response) => {
-    const id = Number(request.body?.id);
-    const enabled = request.body?.enabled !== false; // default true
-    if (!Number.isInteger(id)) return response.status(400).send({ ok: false, error: "numeric id required" });
-    const changed = EffectsDB.setEnabled(id, enabled);
-    if (changed) onEffectsChanged();
-    response.send({ ok: changed, id, enabled });
-  });
+  app.get("/get-effects-dynamic", listDynamicEffects);
+  app.get("/get-effects-normalized", listNormalizedEffects);
+  app.get("/get-effects", listEffects);
+  app.post("/set-effects", requireAuth, replaceEffects);
+  app.post("/set-effect", requireAuth, addEffect);
+  app.post("/update-effect", requireAuth, updateEffect);
+  app.post("/delete-effect", requireAuth, deleteEffect);
+  app.post("/set-effect-enabled", requireAuth, setEffectEnabled);
 }

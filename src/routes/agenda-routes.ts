@@ -133,6 +133,112 @@ function entryView(row: TimerRow, now: Date) {
   return { id: row.id, kind: row.kind, status: row.status, ...(occ ? { next: occ } : {}) };
 }
 
+function readAgendaWindow(req: Request, res: Response) {
+  const now = new Date();
+  const query = { ...req.query } as Record<string, any>;
+  if (!query.from) {
+    // Default: this month ± a week, the dashboard's month grid.
+    const first = new Date(now.getFullYear(), now.getMonth(), 1);
+    first.setDate(first.getDate() - 7);
+    const last = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+    last.setDate(last.getDate() + 7);
+    query.from = fmtLocalDate(first);
+    query.to = fmtLocalDate(last);
+  }
+  const win = windowFromQuery(query, now);
+  if (!win) return res.status(400).send({ ok: false, error: "from/to must be YYYY-MM-DD" });
+  const owner = typeof query.owner === "string" && query.owner ? query.owner : null;
+  res.send({ ok: true, from: fmtLocalDate(win.from), to: fmtLocalDate(win.to), items: readAgenda(win.from, win.to, owner, now) });
+}
+
+// Flat dated read (brief `calendarEvents`).
+function readEvents(req: Request, res: Response) {
+  const now = new Date();
+  const win = windowFromQuery(req.query as Record<string, any>, now);
+  if (!win) return res.status(400).send({ ok: false, error: "from/to must be YYYY-MM-DD" });
+  const owner = typeof req.query.owner === "string" && req.query.owner ? req.query.owner : null;
+  const events = readAgenda(win.from, win.to, owner, now).map((occurrence) => ({
+    id: occurrence.id,
+    title: occurrence.title,
+    start: occurrence.start,
+    ...(occurrence.end ? { end: occurrence.end } : {}),
+    ...(occurrence.all_day ? { all_day: true } : {}),
+    calendar: occurrence.calendar,
+    ...(occurrence.day ? { day: occurrence.day } : {}),
+    kind: occurrence.kind,
+  }));
+  res.send({ ok: true, events, sources: [LOCAL_SOURCE] });
+}
+
+function readSources(_req: Request, res: Response) {
+  res.send({ ok: true, sources: [LOCAL_SOURCE] });
+}
+
+function createEntry(req: Request, res: Response) {
+  const body: Body = req.body ?? {};
+  const kind = String(body.kind ?? "event");
+  if (!WRITABLE_KINDS.has(kind)) return res.status(400).send({ ok: false, error: "kind must be event or reminder" });
+  const action = actionsFrom(body);
+  if (action === false) return res.status(400).send({ ok: false, error: "each action needs {id, value, channel?}" });
+  // An entry that changes devices needs no title of its own: what it does is its title.
+  if (action && !body.title && !body.message) body.title = action.map((change) => `${change.id} → ${JSON.stringify(change.value)}`).join(", ");
+  const { input, error } = readFields(body, kind as TimerRow["kind"], false);
+  if (error) return res.status(400).send({ ok: false, error });
+  // A reminder is an entry said at its start (remind_min 0), in its own words, to its person.
+  const reminder = kind === "reminder";
+  const defaultRemind = reminder || action ? 0 : 15;
+  const row = AgendaDB.create({
+    kind: "event",
+    title: input.title ?? input.message ?? null,
+    message: reminder ? input.message ?? input.title ?? null : input.message ?? null,
+    action: action || null,
+    notes: input.notes ?? null,
+    zone: input.zone ?? null,
+    forPerson: input.forPerson ?? null,
+    fireAt: input.fireAt!,
+    endAt: input.endAt ?? null,
+    allDay: input.allDay ?? false,
+    recurrence: input.recurrence ?? null,
+    remindMin: input.remindMin === undefined ? defaultRemind : input.remindMin,
+    createdBy: (req as any).user?.id ?? "service",
+  });
+  log(EVENT_TYPES.info, [`[agenda] created ${row.kind} ${row.id} "${row.title ?? row.message}" by ${row.created_by}`]);
+  notifyAgendaChanged({ reason: "create", id: row.id });
+  res.send({ ok: true, item: entryView(row, new Date()) });
+}
+
+function editEntry(req: Request, res: Response) {
+  const id = String(req.params.id);
+  const existing = AgendaDB.get(id);
+  if (!existing || !WRITABLE_KINDS.has(existing.kind) || existing.status === "cancelled") {
+    return res.status(404).send({ ok: false, error: "no agenda entry with that id" });
+  }
+  const body: Body = req.body ?? {};
+  // allDay affects how `start` is normalised — carry the stored value when the patch doesn't say.
+  if (!Object.prototype.hasOwnProperty.call(body, "all_day") && !Object.prototype.hasOwnProperty.call(body, "allDay")) {
+    body.all_day = existing.all_day === 1;
+  }
+  const { input, error } = readFields(body, existing.kind, true);
+  if (error) return res.status(400).send({ ok: false, error });
+  const now = new Date();
+  const row = AgendaDB.update(id, input, now.toISOString());
+  if (!row) return res.status(404).send({ ok: false, error: "no agenda entry with that id" });
+  notifyAgendaChanged({ reason: "update", id });
+  res.send({ ok: true, item: entryView(row, now) });
+}
+
+function removeEntry(req: Request, res: Response) {
+  const id = String(req.params.id);
+  // Looked at before it is removed: a timer's id used to be cancelled here and then answered "not found".
+  const existing = AgendaDB.get(id);
+  if (!existing || !WRITABLE_KINDS.has(existing.kind)) return res.status(404).send({ ok: false, error: "no agenda entry with that id" });
+  const row = AgendaDB.remove(id);
+  if (!row) return res.status(404).send({ ok: false, error: "no agenda entry with that id" });
+  log(EVENT_TYPES.info, [`[agenda] removed ${row.kind} ${row.id} "${row.title ?? row.message}"`]);
+  notifyAgendaChanged({ reason: "cancel", id });
+  res.send({ ok: true });
+}
+
 export function initAgendaRoutes(app: Express) {
   // The dashboard socket mirror: any agenda change → `agenda-update` so open calendars refresh.
   onAgendaChanged((change) => {
@@ -144,111 +250,12 @@ export function initAgendaRoutes(app: Express) {
     }
   });
 
-  app.get("/agenda", (req: Request, res: Response) => {
-    const now = new Date();
-    const query = { ...req.query } as Record<string, any>;
-    if (!query.from) {
-      // Default: this month ± a week, the dashboard's month grid.
-      const first = new Date(now.getFullYear(), now.getMonth(), 1);
-      first.setDate(first.getDate() - 7);
-      const last = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-      last.setDate(last.getDate() + 7);
-      query.from = fmtLocalDate(first);
-      query.to = fmtLocalDate(last);
-    }
-    const win = windowFromQuery(query, now);
-    if (!win) return res.status(400).send({ ok: false, error: "from/to must be YYYY-MM-DD" });
-    const owner = typeof query.owner === "string" && query.owner ? query.owner : null;
-    res.send({ ok: true, from: fmtLocalDate(win.from), to: fmtLocalDate(win.to), items: readAgenda(win.from, win.to, owner, now) });
-  });
-
-  // Flat dated read (brief `calendarEvents`).
-  app.get("/events", (req: Request, res: Response) => {
-    const now = new Date();
-    const win = windowFromQuery(req.query as Record<string, any>, now);
-    if (!win) return res.status(400).send({ ok: false, error: "from/to must be YYYY-MM-DD" });
-    const owner = typeof req.query.owner === "string" && req.query.owner ? req.query.owner : null;
-    const events = readAgenda(win.from, win.to, owner, now).map((occurrence) => ({
-      id: occurrence.id,
-      title: occurrence.title,
-      start: occurrence.start,
-      ...(occurrence.end ? { end: occurrence.end } : {}),
-      ...(occurrence.all_day ? { all_day: true } : {}),
-      calendar: occurrence.calendar,
-      ...(occurrence.day ? { day: occurrence.day } : {}),
-      kind: occurrence.kind,
-    }));
-    res.send({ ok: true, events, sources: [LOCAL_SOURCE] });
-  });
-
-  app.get("/sources", (_req: Request, res: Response) => {
-    res.send({ ok: true, sources: [LOCAL_SOURCE] });
-  });
-
-  app.post("/agenda", requireAuth, (req: Request, res: Response) => {
-    const body: Body = req.body ?? {};
-    const kind = String(body.kind ?? "event");
-    if (!WRITABLE_KINDS.has(kind)) return res.status(400).send({ ok: false, error: "kind must be event or reminder" });
-    const action = actionsFrom(body);
-    if (action === false) return res.status(400).send({ ok: false, error: "each action needs {id, value, channel?}" });
-    // An entry that changes devices needs no title of its own: what it does is its title.
-    if (action && !body.title && !body.message) body.title = action.map((change) => `${change.id} → ${JSON.stringify(change.value)}`).join(", ");
-    const { input, error } = readFields(body, kind as TimerRow["kind"], false);
-    if (error) return res.status(400).send({ ok: false, error });
-    // A reminder is an entry said at its start (remind_min 0), in its own words, to its person.
-    const reminder = kind === "reminder";
-    const defaultRemind = reminder || action ? 0 : 15;
-    const row = AgendaDB.create({
-      kind: "event",
-      title: input.title ?? input.message ?? null,
-      message: reminder ? input.message ?? input.title ?? null : input.message ?? null,
-      action: action || null,
-      notes: input.notes ?? null,
-      zone: input.zone ?? null,
-      forPerson: input.forPerson ?? null,
-      fireAt: input.fireAt!,
-      endAt: input.endAt ?? null,
-      allDay: input.allDay ?? false,
-      recurrence: input.recurrence ?? null,
-      remindMin: input.remindMin === undefined ? defaultRemind : input.remindMin,
-      createdBy: (req as any).user?.id ?? "service",
-    });
-    log(EVENT_TYPES.info, [`[agenda] created ${row.kind} ${row.id} "${row.title ?? row.message}" by ${row.created_by}`]);
-    notifyAgendaChanged({ reason: "create", id: row.id });
-    res.send({ ok: true, item: entryView(row, new Date()) });
-  });
-
-  app.patch("/agenda/:id", requireAuth, (req: Request, res: Response) => {
-    const id = String(req.params.id);
-    const existing = AgendaDB.get(id);
-    if (!existing || !WRITABLE_KINDS.has(existing.kind) || existing.status === "cancelled") {
-      return res.status(404).send({ ok: false, error: "no agenda entry with that id" });
-    }
-    const body: Body = req.body ?? {};
-    // allDay affects how `start` is normalised — carry the stored value when the patch doesn't say.
-    if (!Object.prototype.hasOwnProperty.call(body, "all_day") && !Object.prototype.hasOwnProperty.call(body, "allDay")) {
-      body.all_day = existing.all_day === 1;
-    }
-    const { input, error } = readFields(body, existing.kind, true);
-    if (error) return res.status(400).send({ ok: false, error });
-    const now = new Date();
-    const row = AgendaDB.update(id, input, now.toISOString());
-    if (!row) return res.status(404).send({ ok: false, error: "no agenda entry with that id" });
-    notifyAgendaChanged({ reason: "update", id });
-    res.send({ ok: true, item: entryView(row, now) });
-  });
-
-  app.delete("/agenda/:id", requireAuth, (req: Request, res: Response) => {
-    const id = String(req.params.id);
-    // Looked at before it is removed: a timer's id used to be cancelled here and then answered "not found".
-    const existing = AgendaDB.get(id);
-    if (!existing || !WRITABLE_KINDS.has(existing.kind)) return res.status(404).send({ ok: false, error: "no agenda entry with that id" });
-    const row = AgendaDB.remove(id);
-    if (!row) return res.status(404).send({ ok: false, error: "no agenda entry with that id" });
-    log(EVENT_TYPES.info, [`[agenda] removed ${row.kind} ${row.id} "${row.title ?? row.message}"`]);
-    notifyAgendaChanged({ reason: "cancel", id });
-    res.send({ ok: true });
-  });
+  app.get("/agenda", readAgendaWindow);
+  app.get("/events", readEvents);
+  app.get("/sources", readSources);
+  app.post("/agenda", requireAuth, createEntry);
+  app.patch("/agenda/:id", requireAuth, editEntry);
+  app.delete("/agenda/:id", requireAuth, removeEntry);
 }
 
 /** The single local calendar every member reads from — `kind:"personal"` so the brief's personal-source

@@ -59,85 +59,97 @@ async function forward(
   }
 }
 
+/** The camera id of a request, safe to place in a path. */
+function camId(request: Request): string {
+  return encodeURIComponent(request.params.id);
+}
+
+// One-shot control summary for the dashboard tile: capabilities + presets +
+// imaging + aim. Open read (the tile renders before login; controls stay gated).
+async function readCameraControls(request: Request, response: Response) {
+  await forward(request, response, "get", `/camctl/${camId(request)}`);
+}
+
+async function movePtz(request: Request, response: Response) {
+  const { vx = 0, vy = 0, ttl_ms = 500 } = request.body ?? {};
+  const data = await forward(request, response, "post",
+    `/ptz/${camId(request)}/move`, { vx, vy, ttl_ms });
+  if (data) {
+    const { source, meta } = attribution(request);
+    emitCameraControl(request.params.id, data.zone || "", "ptz_move",
+      { vx: data.vx, vy: data.vy, ttl_s: data.ttl_s }, source, meta);
+  }
+}
+
+// Stop is the tail of a move (or a panic tap) — forwarded but not audited
+// separately; the move already carries the audit record.
+async function stopPtz(request: Request, response: Response) {
+  await forward(request, response, "post", `/ptz/${camId(request)}/stop`);
+}
+
+async function gotoPreset(request: Request, response: Response) {
+  const token = String(request.body?.token ?? "");
+  const data = await forward(request, response, "post",
+    `/ptz/${camId(request)}/goto`, { token });
+  if (data) {
+    const { source, meta } = attribution(request);
+    emitCameraControl(request.params.id, data.zone || "", "ptz_goto_preset", { token }, source, meta);
+  }
+}
+
+async function savePreset(request: Request, response: Response) {
+  const name = String(request.body?.name ?? "");
+  const data = await forward(request, response, "post",
+    `/ptz/${camId(request)}/preset`, { name });
+  if (data) {
+    const { source, meta } = attribution(request);
+    emitCameraControl(request.params.id, data.zone || "", "ptz_save_preset",
+      { name, token: data.token }, source, meta);
+  }
+}
+
+async function removePreset(request: Request, response: Response) {
+  const data = await forward(request, response, "delete",
+    `/ptz/${camId(request)}/preset/${encodeURIComponent(request.params.token)}`);
+  if (data) {
+    const { source, meta } = attribution(request);
+    emitCameraControl(request.params.id, data.zone || "", "ptz_delete_preset",
+      { token: request.params.token }, source, meta);
+  }
+}
+
+// Privacy mode — the per-camera "stop streaming & recording NOW" switch. The
+// vision-service enforces it at the camera worker (frames never reach the box);
+// this proxy is the auth + audit boundary: WHO covered the cameras is a record
+// worth keeping, so a successful toggle emits like any other camera actuation.
+async function setPrivacy(request: Request, response: Response) {
+  const on = !!request.body?.on;
+  const data = await forward(request, response, "post",
+    `/privacy/${camId(request)}`, { on });
+  if (data) {
+    const { source, meta } = attribution(request);
+    emitCameraControl(request.params.id, data.zone || "", "privacy_set", { on }, source, meta);
+  }
+}
+
+async function setImaging(request: Request, response: Response) {
+  const { brightness, saturation, contrast, sharpness, ir_cut } = request.body ?? {};
+  const data = await forward(request, response, "post",
+    `/imaging/${camId(request)}`, { brightness, saturation, contrast, sharpness, ir_cut });
+  if (data) {
+    const { source, meta } = attribution(request);
+    emitCameraControl(request.params.id, data.zone || "", "imaging_set",
+      { brightness, saturation, contrast, sharpness, ir_cut }, source, meta);
+  }
+}
+
 export function initCameraRoutes(app: Express): void {
-  const camId = (request: Request) => encodeURIComponent(request.params.id);
-
-  // One-shot control summary for the dashboard tile: capabilities + presets +
-  // imaging + aim. Open read (the tile renders before login; controls stay gated).
-  app.get("/camera/:id/controls", async (request, response) => {
-    await forward(request, response, "get", `/camctl/${camId(request)}`);
-  });
-
-  app.post("/camera/:id/ptz/move", requireAuth, async (request, response) => {
-    const { vx = 0, vy = 0, ttl_ms = 500 } = request.body ?? {};
-    const data = await forward(request, response, "post",
-      `/ptz/${camId(request)}/move`, { vx, vy, ttl_ms });
-    if (data) {
-      const { source, meta } = attribution(request);
-      emitCameraControl(request.params.id, data.zone || "", "ptz_move",
-        { vx: data.vx, vy: data.vy, ttl_s: data.ttl_s }, source, meta);
-    }
-  });
-
-  // Stop is the tail of a move (or a panic tap) — forwarded but not audited
-  // separately; the move already carries the audit record.
-  app.post("/camera/:id/ptz/stop", requireAuth, async (request, response) => {
-    await forward(request, response, "post", `/ptz/${camId(request)}/stop`);
-  });
-
-  app.post("/camera/:id/ptz/goto", requireAuth, async (request, response) => {
-    const token = String(request.body?.token ?? "");
-    const data = await forward(request, response, "post",
-      `/ptz/${camId(request)}/goto`, { token });
-    if (data) {
-      const { source, meta } = attribution(request);
-      emitCameraControl(request.params.id, data.zone || "", "ptz_goto_preset", { token }, source, meta);
-    }
-  });
-
-  app.post("/camera/:id/ptz/preset", requireAuth, async (request, response) => {
-    const name = String(request.body?.name ?? "");
-    const data = await forward(request, response, "post",
-      `/ptz/${camId(request)}/preset`, { name });
-    if (data) {
-      const { source, meta } = attribution(request);
-      emitCameraControl(request.params.id, data.zone || "", "ptz_save_preset",
-        { name, token: data.token }, source, meta);
-    }
-  });
-
-  app.delete("/camera/:id/ptz/preset/:token", requireAuth, async (request, response) => {
-    const data = await forward(request, response, "delete",
-      `/ptz/${camId(request)}/preset/${encodeURIComponent(request.params.token)}`);
-    if (data) {
-      const { source, meta } = attribution(request);
-      emitCameraControl(request.params.id, data.zone || "", "ptz_delete_preset",
-        { token: request.params.token }, source, meta);
-    }
-  });
-
-  // Privacy mode — the per-camera "stop streaming & recording NOW" switch. The
-  // vision-service enforces it at the camera worker (frames never reach the box);
-  // this proxy is the auth + audit boundary: WHO covered the cameras is a record
-  // worth keeping, so a successful toggle emits like any other camera actuation.
-  app.post("/camera/:id/privacy", requireAuth, async (request, response) => {
-    const on = !!request.body?.on;
-    const data = await forward(request, response, "post",
-      `/privacy/${camId(request)}`, { on });
-    if (data) {
-      const { source, meta } = attribution(request);
-      emitCameraControl(request.params.id, data.zone || "", "privacy_set", { on }, source, meta);
-    }
-  });
-
-  app.post("/camera/:id/imaging", requireAuth, async (request, response) => {
-    const { brightness, saturation, contrast, sharpness, ir_cut } = request.body ?? {};
-    const data = await forward(request, response, "post",
-      `/imaging/${camId(request)}`, { brightness, saturation, contrast, sharpness, ir_cut });
-    if (data) {
-      const { source, meta } = attribution(request);
-      emitCameraControl(request.params.id, data.zone || "", "imaging_set",
-        { brightness, saturation, contrast, sharpness, ir_cut }, source, meta);
-    }
-  });
+  app.get("/camera/:id/controls", readCameraControls);
+  app.post("/camera/:id/ptz/move", requireAuth, movePtz);
+  app.post("/camera/:id/ptz/stop", requireAuth, stopPtz);
+  app.post("/camera/:id/ptz/goto", requireAuth, gotoPreset);
+  app.post("/camera/:id/ptz/preset", requireAuth, savePreset);
+  app.delete("/camera/:id/ptz/preset/:token", requireAuth, removePreset);
+  app.post("/camera/:id/privacy", requireAuth, setPrivacy);
+  app.post("/camera/:id/imaging", requireAuth, setImaging);
 }

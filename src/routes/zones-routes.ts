@@ -1,4 +1,4 @@
-import { Express } from "express";
+import { Express, Request, Response } from "express";
 import { houseConfig } from "../announce/announcer";
 import { nodes } from "../handlers/node.handler";
 import { requireAuth } from "../auth/middleware";
@@ -39,16 +39,19 @@ function normalizeZones(incoming: unknown): string[] {
   return zones.sort((first, second) => first.localeCompare(second));
 }
 
-export function initZonesRoutes(app: Express) {
-  app.get("/get-zones", (_request, response) => {
-    response.json(resolveZones());
-  });
+function listZones(_request: Request, response: Response) {
+  response.json(resolveZones());
+}
 
-  // Replace the whole registry (mirrors /set-effects). Returns the normalized list
-  // so the client can adopt exactly what was stored.
-  app.post("/set-zones", requireAuth, (request, response) => {
-    const zones = normalizeZones(request.body?.zones);
-    houseConfig.set(ZONES_KEY, zones);
-    response.json(zones);
-  });
+// Replace the whole registry (mirrors /set-effects). Returns the normalized list
+// so the client can adopt exactly what was stored.
+function saveZones(request: Request, response: Response) {
+  const zones = normalizeZones(request.body?.zones);
+  houseConfig.set(ZONES_KEY, zones);
+  response.json(zones);
+}
+
+export function initZonesRoutes(app: Express) {
+  app.get("/get-zones", listZones);
+  app.post("/set-zones", requireAuth, saveZones);
 }
