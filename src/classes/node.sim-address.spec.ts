@@ -3,7 +3,7 @@ jest.mock("../handlers/websockets.handler", () => ({ io: { emit: jest.fn() } }))
 jest.mock("../clients/ingestion", () => ({ emitSensorEvent: jest.fn(), emitDeviceState: jest.fn() }));
 jest.mock("../handlers/daily-events.handler", () => ({ dailyEvents: {} }));
 
-import { simDeviceAddress } from "./node.class";
+import { simDeviceAddress } from "./node-address";
 
 describe("simDeviceAddress (house sim)", () => {
   const env = { ...process.env };

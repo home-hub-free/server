@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
-import { Node, NodeCategory } from "../classes/node.class";
+import { Node } from "../classes/node.class";
+import { NodeCategory } from "../classes/node.types";
 import { nodes, findNode, buildClientNodeData, persistNode } from "../handlers/node.handler";
 import { io } from "../handlers/websockets.handler";
 import { EventMeta } from "../clients/ingestion";

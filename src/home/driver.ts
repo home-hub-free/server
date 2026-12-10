@@ -12,7 +12,8 @@
  * When the house is empty is the most sensitive thing it knows (David, 2026-12-01): the record lives in this database
  * only. A sim hub never knocks (index.ts).
  */
-import { Node, NodeCategory } from "../classes/node.class";
+import { Node } from "../classes/node.class";
+import { NodeCategory } from "../classes/node.types";
 import { nodes, findNode, persistNode, NodesDB } from "../handlers/node.handler";
 import { io } from "../handlers/websockets.handler";
 import { liveRooms } from "../ambient/live-rooms";

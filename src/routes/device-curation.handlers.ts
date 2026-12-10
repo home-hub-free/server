@@ -1,5 +1,5 @@
 import { Request, Response } from "express";
-import { NodeBlinds } from "../classes/node.class";
+import { NodeBlinds } from "../classes/node-blinds.class";
 import { reconcileValueWrite } from "../clients/channels";
 import { findNode, buildClientNodeData, persistNode } from "../handlers/node.handler";
 import { dashboardActor } from "./device-write.handlers";

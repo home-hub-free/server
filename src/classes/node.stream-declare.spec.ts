@@ -12,7 +12,8 @@ jest.mock("../clients/ingestion", () => ({ emitSensorEvent: jest.fn(), emitDevic
 jest.mock("../handlers/daily-events.handler", () => ({ dailyEvents: {} }));
 jest.mock("axios", () => ({ __esModule: true, default: { get: () => Promise.resolve({ data: {} }) } }));
 
-import { Node, captureStreamDeclare } from "./node.class";
+import { Node } from "./node.class";
+import { captureStreamDeclare } from "./node-address";
 
 describe("captureStreamDeclare", () => {
   const makeCam = () => new Node("cam-sala", "camera");

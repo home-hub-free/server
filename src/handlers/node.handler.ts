@@ -1,6 +1,9 @@
 import { Request } from "express";
 import { log, EVENT_TYPES } from "../logger";
-import { Node, NodeBlinds, NodeCategory, PRECISION_CATEGORIES, simDeviceAddress } from "../classes/node.class";
+import { Node } from "../classes/node.class";
+import { NodeBlinds } from "../classes/node-blinds.class";
+import { NodeCategory, PRECISION_CATEGORIES } from "../classes/node.types";
+import { simDeviceAddress } from "../classes/node-address";
 import { isObjectBlobCategory, reconcileValueWrite, toBoolean } from "../clients/channels";
 import { NodesRepo } from "../db/nodes.repo";
 import { recordChange } from "../db/history.repo";

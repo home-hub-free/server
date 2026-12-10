@@ -1,5 +1,6 @@
 import { Express, Request, Response } from "express";
-import { PRECISION_CATEGORIES, deviceSelfReportMeta, captureStreamDeclare } from "../classes/node.class";
+import { PRECISION_CATEGORIES, deviceSelfReportMeta } from "../classes/node.types";
+import { captureStreamDeclare } from "../classes/node-address";
 import {
   nodes,
   findNode,

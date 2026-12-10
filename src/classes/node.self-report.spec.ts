@@ -9,7 +9,7 @@ jest.mock("../clients/ingestion", () => ({ emitSensorEvent: jest.fn(), emitDevic
 jest.mock("../handlers/daily-events.handler", () => ({ dailyEvents: {} }));
 jest.mock("axios", () => ({ __esModule: true, default: { get: () => Promise.resolve({ data: {} }) } }));
 
-import { deviceSelfReportMeta, CLOSED_LOOP_CATEGORIES } from "./node.class";
+import { deviceSelfReportMeta, CLOSED_LOOP_CATEGORIES } from "./node.types";
 
 describe("device self-report ingestion meta", () => {
   it("stamps a closed-loop device (evap-cooler) coveredByEffect so the agent stays blind to its loop", () => {
