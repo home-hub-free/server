@@ -51,28 +51,28 @@ const lastScoredStmt = db.prepare("SELECT day FROM pattern_predictions WHERE out
 const scoreStmt = db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(outcome), 0) AS hit FROM pattern_predictions WHERE day = ? AND outcome IS NOT NULL");
 
 function today(): string {
-  const d = new Date();
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  const date = new Date();
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-function toRow(r: any): PatternRow {
+function toRow(stored: any): PatternRow {
   return {
-    id: r.id, kind: r.kind, source: r.source, thing: r.thing,
-    node: r.node, channel: r.channel, value: r.value == null ? null : JSON.parse(r.value),
-    zone: r.zone, person: r.person, rhythm: r.rhythm, from: r.from_time, to: r.to_time,
-    hits: r.hits, chances: r.chances, marks: JSON.parse(r.marks),
-    guess: !!r.guess, flag: r.flag, text: r.text,
-    state: r.state, first_seen: r.first_seen, updated_at: r.updated_at,
+    id: stored.id, kind: stored.kind, source: stored.source, thing: stored.thing,
+    node: stored.node, channel: stored.channel, value: stored.value == null ? null : JSON.parse(stored.value),
+    zone: stored.zone, person: stored.person, rhythm: stored.rhythm, from: stored.from_time, to: stored.to_time,
+    hits: stored.hits, chances: stored.chances, marks: JSON.parse(stored.marks),
+    guess: !!stored.guess, flag: stored.flag, text: stored.text,
+    state: stored.state, first_seen: stored.first_seen, updated_at: stored.updated_at,
   };
 }
 
-function params(p: PatternInput) {
+function params(pattern: PatternInput) {
   return {
-    kind: p.kind, source: p.source, thing: p.thing, node: p.node, channel: p.channel,
-    value: p.value === undefined || p.value === null ? null : JSON.stringify(p.value),
-    zone: p.zone, person: p.person, rhythm: p.rhythm, from_time: p.from, to_time: p.to,
-    hits: p.hits, chances: p.chances, marks: JSON.stringify(p.marks), guess: p.guess ? 1 : 0, flag: p.flag, text: p.text,
+    kind: pattern.kind, source: pattern.source, thing: pattern.thing, node: pattern.node, channel: pattern.channel,
+    value: pattern.value === undefined || pattern.value === null ? null : JSON.stringify(pattern.value),
+    zone: pattern.zone, person: pattern.person, rhythm: pattern.rhythm, from_time: pattern.from, to_time: pattern.to,
+    hits: pattern.hits, chances: pattern.chances, marks: JSON.stringify(pattern.marks), guess: pattern.guess ? 1 : 0, flag: pattern.flag, text: pattern.text,
   };
 }
 
@@ -83,8 +83,8 @@ export class PatternsRepo {
   }
 
   get(id: number): PatternRow | undefined {
-    const r = byIdStmt.get(id);
-    return r ? toRow(r) : undefined;
+    const stored = byIdStmt.get(id);
+    return stored ? toRow(stored) : undefined;
   }
 
   /**
@@ -96,21 +96,21 @@ export class PatternsRepo {
   replace(patterns: PatternInput[], outcomes: PatternOutcome[] = []): number[] {
     return db.transaction(() => {
       const ids: number[] = [];
-      for (const p of patterns) {
-        let id = p.id ?? (byKeyStmt.get(p.thing, p.rhythm, p.from) as { id: number } | undefined)?.id;
+      for (const pattern of patterns) {
+        let id = pattern.id ?? (byKeyStmt.get(pattern.thing, pattern.rhythm, pattern.from) as { id: number } | undefined)?.id;
         if (id !== undefined) {
           const current = byIdStmt.get(id) as any;
           if (!current) throw new Error(`pattern ${id} not found`);
-          updateStmt.run({ ...params(p), id });
+          updateStmt.run({ ...params(pattern), id });
           if (current.state === "gone") stateStmt.run("live", id);
         } else {
-          id = Number(insertStmt.run({ ...params(p), first_seen: today() }).lastInsertRowid);
+          id = Number(insertStmt.run({ ...params(pattern), first_seen: today() }).lastInsertRowid);
         }
-        if (p.predict) predictStmt.run(id, p.predict);
+        if (pattern.predict) predictStmt.run(id, pattern.predict);
         ids.push(id);
       }
       goneStmt.run(JSON.stringify(ids));
-      for (const o of outcomes) outcomeStmt.run(o.hit ? 1 : 0, o.id, o.day);
+      for (const outcome of outcomes) outcomeStmt.run(outcome.hit ? 1 : 0, outcome.id, outcome.day);
       return ids;
     })();
   }
@@ -129,8 +129,8 @@ export class PatternsRepo {
   score(): PatternScore | null {
     const last = lastScoredStmt.get() as { day: string } | undefined;
     if (!last) return null;
-    const s = scoreStmt.get(last.day) as { n: number; hit: number };
-    return { day: last.day, right: s.hit, of: s.n };
+    const score = scoreStmt.get(last.day) as { n: number; hit: number };
+    return { day: last.day, right: score.hit, of: score.n };
   }
 }
 

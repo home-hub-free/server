@@ -33,7 +33,7 @@ export function addDeviceLog(entry: Omit<DeviceLogEntry, "at">): DeviceLogEntry 
 
 // Recent backlog, optionally filtered to one device, capped to `limit` lines.
 export function getDeviceLogs(id?: string, limit = 200): DeviceLogEntry[] {
-  let out = id ? buffer.filter((e) => String(e.id) === String(id)) : buffer.slice();
+  let out = id ? buffer.filter((entry) => String(entry.id) === String(id)) : buffer.slice();
   if (limit > 0 && out.length > limit) out = out.slice(out.length - limit);
   return out;
 }

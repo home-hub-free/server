@@ -22,8 +22,8 @@ setInterval(() => {
   let now = new Date();
   // Drop any node we haven't heard from in 30s — or, for a battery board, in about
   // two of its declared sleeps (devices + sensors share one registry now).
-  for (let i = nodes.length - 1; i >= 0; i--) {
-    if (isStale(nodes[i], now)) nodes.splice(i, 1);
+  for (let index = nodes.length - 1; index >= 0; index--) {
+    if (isStale(nodes[index], now)) nodes.splice(index, 1);
   }
 }, 60 * 1000);
 
@@ -68,10 +68,10 @@ setInterval(() => { void weatherTick(); }, 60 * 1000 * 30);
 /** One-line, text-only error description (the logger prints strings, not objects). */
 function describeError(err: unknown): string {
   if (err && typeof err === 'object') {
-    const e = err as { message?: unknown; code?: unknown; response?: { status?: unknown } };
-    const status = e.response && e.response.status !== undefined ? ` (HTTP ${e.response.status})` : '';
-    const code = e.code !== undefined ? ` [${String(e.code)}]` : '';
-    return `${e.message !== undefined ? String(e.message) : String(err)}${status}${code}`;
+    const error = err as { message?: unknown; code?: unknown; response?: { status?: unknown } };
+    const status = error.response && error.response.status !== undefined ? ` (HTTP ${error.response.status})` : '';
+    const code = error.code !== undefined ? ` [${String(error.code)}]` : '';
+    return `${error.message !== undefined ? String(error.message) : String(err)}${status}${code}`;
   }
   return String(err);
 }

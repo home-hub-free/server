@@ -25,8 +25,8 @@ const calendarStmt = db.prepare("SELECT id, fire_at, for_person, action FROM tim
 
 /** Minutes after midnight of a local `HH:MM`, or null when it is not one. */
 function minutes(hhmm: string | null | undefined): number | null {
-  const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm ?? ""));
-  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+  const match = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm ?? ""));
+  return match ? Number(match[1]) * 60 + Number(match[2]) : null;
 }
 
 /** True when a time of day is within the pattern's window, widened by the margin (the window may wrap midnight). */
@@ -38,7 +38,7 @@ function inWindow(at: number | null, from: number, to: number): boolean {
   return (((at - lo) % 1440) + 1440) % 1440 <= span;
 }
 
-const isOn = (v: unknown): boolean => (typeof v === "number" ? v > 0 : !!v);
+const isOn = (value: unknown): boolean => (typeof value === "number" ? value > 0 : !!value);
 
 function parse(json: string | null): any {
   if (json === null || json === undefined) return null;
@@ -46,39 +46,39 @@ function parse(json: string | null): any {
 }
 
 function localMinutes(iso: string): number | null {
-  const d = new Date(iso);
-  return Number.isNaN(+d) ? null : d.getHours() * 60 + d.getMinutes();
+  const date = new Date(iso);
+  return Number.isNaN(+date) ? null : date.getHours() * 60 + date.getMinutes();
 }
 
-export function handledOf(p: PatternRow, personNames: string[] = []): Handled {
-  const from = minutes(p.from);
-  const to = minutes(p.to);
-  if (p.kind === "room") {
-    if (!p.zone) return null;
-    const e = zoneEffectsStmt.get(p.zone) as { id: number } | undefined;
-    return e ? { by: "rule", id: e.id } : null;
+export function handledOf(pattern: PatternRow, personNames: string[] = []): Handled {
+  const from = minutes(pattern.from);
+  const to = minutes(pattern.to);
+  if (pattern.kind === "room") {
+    if (!pattern.zone) return null;
+    const effect = zoneEffectsStmt.get(pattern.zone) as { id: number } | undefined;
+    return effect ? { by: "rule", id: effect.id } : null;
   }
   if (from === null || to === null) return null;
 
-  if (p.kind === "device" && p.node && p.channel) {
-    const want = isOn(p.value);
-    for (const e of timeEffectsStmt.all() as { id: number; trigger_at: string }[]) {
-      if (!inWindow(minutes(e.trigger_at), from, to)) continue;
-      const arms = armsStmt.all(e.id) as { set_node: string; set_channel: string; set_value: string }[];
-      if (arms.some((a) => a.set_node === p.node && a.set_channel === p.channel && isOn(parse(a.set_value)) === want)) return { by: "rule", id: e.id };
+  if (pattern.kind === "device" && pattern.node && pattern.channel) {
+    const want = isOn(pattern.value);
+    for (const effect of timeEffectsStmt.all() as { id: number; trigger_at: string }[]) {
+      if (!inWindow(minutes(effect.trigger_at), from, to)) continue;
+      const arms = armsStmt.all(effect.id) as { set_node: string; set_channel: string; set_value: string }[];
+      if (arms.some((arm) => arm.set_node === pattern.node && arm.set_channel === pattern.channel && isOn(parse(arm.set_value)) === want)) return { by: "rule", id: effect.id };
     }
-    for (const t of calendarStmt.all() as { id: string; fire_at: string; action: string | null }[]) {
-      if (!inWindow(localMinutes(t.fire_at), from, to)) continue;
-      const action = parse(t.action);
-      if (Array.isArray(action) && action.some((a) => a && String(a.id) === p.node && (a.channel === undefined || a.channel === null || a.channel === p.channel) && isOn(a.value) === want)) return { by: "calendar", id: t.id };
+    for (const entry of calendarStmt.all() as { id: string; fire_at: string; action: string | null }[]) {
+      if (!inWindow(localMinutes(entry.fire_at), from, to)) continue;
+      const action = parse(entry.action);
+      if (Array.isArray(action) && action.some((change) => change && String(change.id) === pattern.node && (change.channel === undefined || change.channel === null || change.channel === pattern.channel) && isOn(change.value) === want)) return { by: "calendar", id: entry.id };
     }
     return null;
   }
 
-  if (p.kind === "person" && p.source === "cameras" && p.person) {
-    const who = [p.person, ...personNames].map((s) => s.toLowerCase());
-    for (const t of calendarStmt.all() as { id: string; fire_at: string; for_person: string | null }[]) {
-      if (t.for_person && who.includes(t.for_person.toLowerCase()) && inWindow(localMinutes(t.fire_at), from, to)) return { by: "calendar", id: t.id };
+  if (pattern.kind === "person" && pattern.source === "cameras" && pattern.person) {
+    const who = [pattern.person, ...personNames].map((name) => name.toLowerCase());
+    for (const entry of calendarStmt.all() as { id: string; fire_at: string; for_person: string | null }[]) {
+      if (entry.for_person && who.includes(entry.for_person.toLowerCase()) && inWindow(localMinutes(entry.fire_at), from, to)) return { by: "calendar", id: entry.id };
     }
   }
   return null;

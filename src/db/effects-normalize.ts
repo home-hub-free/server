@@ -154,7 +154,7 @@ export function normalizeAll(
   effects: IEffect[],
   resolveCategory: CategoryResolver = () => undefined,
 ): NormalizedEffect[] {
-  return (effects || []).map((e) => normalizeEffect(e, resolveCategory));
+  return (effects || []).map((effect) => normalizeEffect(effect, resolveCategory));
 }
 
 // ---------------------------------------------------------------------------

@@ -28,7 +28,7 @@ const histAllStmt = db.prepare("SELECT * FROM list_history ORDER BY id ASC");
 const histOfListStmt = db.prepare("SELECT * FROM list_history WHERE list_id = ? ORDER BY id ASC");
 
 function hydrate(row: any): List {
-  const items = (itemsStmt.all(row.id) as any[]).map((i) => ({ id: i.id, text: i.text, createdAt: i.created_at }));
+  const items = (itemsStmt.all(row.id) as any[]).map((item) => ({ id: item.id, text: item.text, createdAt: item.created_at }));
   return { id: row.id, name: row.name, items, createdAt: row.created_at };
 }
 
@@ -50,10 +50,10 @@ export class ListsRepo {
 
   /** `by`: who added it (a member's id, 'offer', 'catalina'), kept in the list's history. */
   addItem(listName: string, text: string, by?: string): { list: List; item: ListItem } {
-    const t = String(text ?? "").trim();
-    if (!t) throw new Error("item text required");
+    const trimmed = String(text ?? "").trim();
+    if (!trimmed) throw new Error("item text required");
     const list = this.ensure(listName);
-    const info = insertItemStmt.run(list.id, t);
+    const info = insertItemStmt.run(list.id, trimmed);
     const row = itemByIdStmt.get(info.lastInsertRowid) as any;
     histAddStmt.run(row.id, list.id, list.name, row.text, row.created_at, by ?? null);
     return { list: this.get(list.id)!, item: { id: row.id, text: row.text, createdAt: row.created_at } };
@@ -67,23 +67,23 @@ export class ListsRepo {
   }
 
   clear(idOrName: string): number {
-    const l = this.get(idOrName);
-    if (!l) return 0;
-    histListGoneStmt.run("cleared", l.id);
-    return clearStmt.run(l.id).changes;
+    const list = this.get(idOrName);
+    if (!list) return 0;
+    histListGoneStmt.run("cleared", list.id);
+    return clearStmt.run(list.id).changes;
   }
 
   remove(idOrName: string): boolean {
-    const l = this.get(idOrName);
-    if (!l) return false;
-    histListGoneStmt.run("list_removed", l.id);
-    return deleteListStmt.run(l.id).changes > 0;
+    const list = this.get(idOrName);
+    if (!list) return false;
+    histListGoneStmt.run("list_removed", list.id);
+    return deleteListStmt.run(list.id).changes > 0;
   }
 
   /** Every item a list ever held (all lists when none is named), oldest first. */
   history(idOrName?: string): ListHistoryRow[] {
     const rows = (idOrName ? histOfListStmt.all(slugifyName(idOrName)) : histAllStmt.all()) as any[];
-    return rows.map((r) => ({ id: r.id, itemId: r.item_id, list: r.list_id, listName: r.list_name, text: r.text, addedAt: r.added_at, addedBy: r.added_by, removedAt: r.removed_at, removedHow: r.removed_how }));
+    return rows.map((row) => ({ id: row.id, itemId: row.item_id, list: row.list_id, listName: row.list_name, text: row.text, addedAt: row.added_at, addedBy: row.added_by, removedAt: row.removed_at, removedHow: row.removed_how }));
   }
 }
 

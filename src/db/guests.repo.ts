@@ -62,15 +62,15 @@ export function slugifyName(name: string): string {
 
 function parseAliases(raw: string): string[] {
   try {
-    const v = JSON.parse(raw || "[]");
-    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+    const parsed = JSON.parse(raw || "[]");
+    return Array.isArray(parsed) ? parsed.filter((alias): alias is string => typeof alias === "string") : [];
   } catch {
     return [];
   }
 }
 
-function toTreatment(v: unknown): Treatment {
-  return v === "tu" || v === "usted" ? v : "";
+function toTreatment(value: unknown): Treatment {
+  return value === "tu" || value === "usted" ? value : "";
 }
 
 const insertStmt = db.prepare(
@@ -108,7 +108,7 @@ function toGuest(row: GuestRow, relations: RelationRow[]): Guest {
     aliases: parseAliases(row.aliases),
     treatment: toTreatment(row.treatment),
     notes: row.notes || "",
-    relations: relations.map((r) => ({ memberId: r.member_id, memberName: r.member_name || r.member_id, relation: r.relation })),
+    relations: relations.map((relation) => ({ memberId: relation.member_id, memberName: relation.member_name || relation.member_id, relation: relation.relation })),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -133,10 +133,10 @@ export class GuestsRepo {
   list(): Guest[] {
     const rels = relationsAllStmt.all() as RelationRow[];
     const byGuest = new Map<string, RelationRow[]>();
-    for (const r of rels) {
-      const arr = byGuest.get(r.guest_id) ?? [];
-      arr.push(r);
-      byGuest.set(r.guest_id, arr);
+    for (const relation of rels) {
+      const arr = byGuest.get(relation.guest_id) ?? [];
+      arr.push(relation);
+      byGuest.set(relation.guest_id, arr);
     }
     return (listStmt.all() as GuestRow[]).map((row) => toGuest(row, byGuest.get(row.id) ?? []));
   }
@@ -153,9 +153,9 @@ export class GuestsRepo {
     if (!key) return undefined;
     const direct = this.getById(key);
     if (direct) return direct;
-    for (const g of this.list()) {
-      if (slugifyName(g.name) === key) return g;
-      if (g.aliases.some((a) => slugifyName(a) === key)) return g;
+    for (const guest of this.list()) {
+      if (slugifyName(guest.name) === key) return guest;
+      if (guest.aliases.some((alias) => slugifyName(alias) === key)) return guest;
     }
     return undefined;
   }
@@ -169,11 +169,11 @@ export class GuestsRepo {
     insertStmt.run({
       id,
       name,
-      aliases: JSON.stringify((input.aliases ?? []).map((a) => a.trim()).filter(Boolean)),
+      aliases: JSON.stringify((input.aliases ?? []).map((alias) => alias.trim()).filter(Boolean)),
       treatment: toTreatment(input.treatment),
       notes: (input.notes ?? "").trim(),
     });
-    for (const r of input.relations ?? []) this.setRelation(id, r.memberId, r.relation);
+    for (const relation of input.relations ?? []) this.setRelation(id, relation.memberId, relation.relation);
     return this.getById(id)!;
   }
 
@@ -184,7 +184,7 @@ export class GuestsRepo {
       id,
       name: typeof patch.name === "string" && patch.name.trim() ? patch.name.trim() : cur.name,
       aliases: JSON.stringify(
-        Array.isArray(patch.aliases) ? patch.aliases.map((a) => String(a).trim()).filter(Boolean) : parseAliases(cur.aliases),
+        Array.isArray(patch.aliases) ? patch.aliases.map((alias) => String(alias).trim()).filter(Boolean) : parseAliases(cur.aliases),
       ),
       treatment: patch.treatment === undefined ? toTreatment(cur.treatment) : toTreatment(patch.treatment),
       notes: typeof patch.notes === "string" ? patch.notes.trim() : cur.notes,

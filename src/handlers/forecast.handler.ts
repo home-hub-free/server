@@ -164,12 +164,12 @@ function updateForecastData(result) {
   const dMin: number[] = (data.daily && data.daily.temperature_2m_min) || [];
   const dMax: number[] = (data.daily && data.daily.temperature_2m_max) || [];
   const dCode: number[] = (data.daily && data.daily.weather_code) || [];
-  forecast.dailyForecast = dTime.map((date, i) => {
-    const wc = typeof dCode[i] === 'number' ? dCode[i] : null;
+  forecast.dailyForecast = dTime.map((date, index) => {
+    const wc = typeof dCode[index] === 'number' ? dCode[index] : null;
     return {
       date,
-      minTemp: dMin[i] != null ? Math.round(dMin[i]) : 0,
-      maxTemp: dMax[i] != null ? Math.round(dMax[i]) : 0,
+      minTemp: dMin[index] != null ? Math.round(dMin[index]) : 0,
+      maxTemp: dMax[index] != null ? Math.round(dMax[index]) : 0,
       weatherCode: wc,
       description: describeWeatherCode(wc),
     };
@@ -195,9 +195,9 @@ function firstDaily(data: any, key: string, fallback: any) {
 }
 
 function avg(nums: number[]): number {
-  return nums.reduce((a, b) => a + b, 0) / nums.length;
+  return nums.reduce((sum, value) => sum + value, 0) / nums.length;
 }
 
-function round1(n: number): number {
-  return Math.round(n * 10) / 10;
+function round1(value: number): number {
+  return Math.round(value * 10) / 10;
 }

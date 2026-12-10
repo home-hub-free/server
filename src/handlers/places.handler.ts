@@ -133,8 +133,8 @@ export const negativeCache = new Map<string, number>();
 let budgetDay = '';
 let budgetCount = 0;
 
-function utcDayKey(d: Date = new Date()): string {
-  return d.toISOString().slice(0, 10); // "YYYY-MM-DD", UTC
+function utcDayKey(date: Date = new Date()): string {
+  return date.toISOString().slice(0, 10); // "YYYY-MM-DD", UTC
 }
 
 function rollBudgetDay(): void {
@@ -199,8 +199,8 @@ export const placesKv = {
   set: (value: MonthlyBudgetState): void => lazyConfigRepo().set(MONTHLY_BUDGET_KV_KEY, value),
 };
 
-function utcMonthKey(d: Date = new Date()): string {
-  return d.toISOString().slice(0, 7); // "YYYY-MM", UTC
+function utcMonthKey(date: Date = new Date()): string {
+  return date.toISOString().slice(0, 7); // "YYYY-MM", UTC
 }
 
 /**
@@ -242,11 +242,11 @@ export function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: 
   const toRad = (deg: number) => (deg * Math.PI) / 180;
   const dLat = toRad(lat2 - lat1);
   const dLng = toRad(lng2 - lng1);
-  const a =
+  const haversine =
     Math.sin(dLat / 2) ** 2 +
     Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return EARTH_RADIUS_M * c;
+  const angle = 2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine));
+  return EARTH_RADIUS_M * angle;
 }
 
 // ── P-D: hours reduction — coarse, conservative, crash-safe ────────────────────────────────────
@@ -271,25 +271,25 @@ export function reduceHours(
   if (!periods || periods.length === 0) return undefined;
 
   // Any period anywhere with no close → the whole place is 24-h somewhere → omit entirely.
-  if (periods.some((p) => p.closeHour === undefined || p.closeHour === null)) return undefined;
+  if (periods.some((period) => period.closeHour === undefined || period.closeHour === null)) return undefined;
 
   const perDayClose = new Map<number, number>();
-  for (const p of periods) {
-    if (!Number.isInteger(p.openDay) || p.openDay < 0 || p.openDay > 6) continue; // defensive
-    const close = p.closeHour as number;
-    const prev = perDayClose.get(p.openDay);
-    if (prev === undefined || close > prev) perDayClose.set(p.openDay, close);
+  for (const period of periods) {
+    if (!Number.isInteger(period.openDay) || period.openDay < 0 || period.openDay > 6) continue; // defensive
+    const close = period.closeHour as number;
+    const prev = perDayClose.get(period.openDay);
+    if (prev === undefined || close > prev) perDayClose.set(period.openDay, close);
   }
 
   const openDays = [...perDayClose.keys()];
   if (openDays.length === 0) return undefined;
 
   const closedDays: number[] = [];
-  for (let d = 0; d <= 6; d++) {
-    if (!perDayClose.has(d)) closedDays.push(d);
+  for (let day = 0; day <= 6; day++) {
+    if (!perDayClose.has(day)) closedDays.push(day);
   }
 
-  const closeHour = Math.min(...openDays.map((d) => perDayClose.get(d) as number));
+  const closeHour = Math.min(...openDays.map((day) => perDayClose.get(day) as number));
   if (!Number.isInteger(closeHour) || closeHour < 0 || closeHour > 23) return undefined;
 
   return { closeHour, closedDays };
@@ -319,12 +319,12 @@ async function textSearch(query: string): Promise<PlaceCandidate[]> {
   );
   const places = (response.data && response.data.places) || [];
   return places
-    .filter((p: any) => p && p.id && p.location)
-    .map((p: any) => ({
-      placeId: p.id,
-      name: (p.displayName && p.displayName.text) || '',
-      lat: p.location.latitude,
-      lng: p.location.longitude,
+    .filter((place: any) => place && place.id && place.location)
+    .map((place: any) => ({
+      placeId: place.id,
+      name: (place.displayName && place.displayName.text) || '',
+      lat: place.location.latitude,
+      lng: place.location.longitude,
     }));
 }
 
@@ -343,11 +343,11 @@ async function placeDetails(placeId: string): Promise<PlaceDetailsResult | null>
   if (!data) return null;
   const rawPeriods = data.regularOpeningHours && data.regularOpeningHours.periods;
   const periods: PlaceOpeningPeriod[] | null = Array.isArray(rawPeriods)
-    ? rawPeriods.map((p: any) => ({
-        openDay: p.open && p.open.day,
-        openHour: p.open && p.open.hour,
-        closeDay: p.close && p.close.day,
-        closeHour: p.close && p.close.hour,
+    ? rawPeriods.map((period: any) => ({
+        openDay: period.open && period.open.day,
+        openHour: period.open && period.open.hour,
+        closeDay: period.close && period.close.day,
+        closeHour: period.close && period.close.hour,
       }))
     : null;
   return {
@@ -395,7 +395,7 @@ export async function resolvePlace(query: string): Promise<PlaceFact | null> {
   }
 
   const inRadius = (candidates || []).filter(
-    (c) => haversineMeters(HOME_LAT, HOME_LNG, c.lat, c.lng) <= BIAS_RADIUS_M,
+    (place) => haversineMeters(HOME_LAT, HOME_LNG, place.lat, place.lng) <= BIAS_RADIUS_M,
   );
 
   if (inRadius.length !== 1) {

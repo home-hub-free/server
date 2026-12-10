@@ -35,8 +35,8 @@ export interface TimerAction {
 export function actionsOf(row: { action?: string | null }): TimerAction[] {
   if (!row.action) return [];
   try {
-    const v = JSON.parse(row.action);
-    return Array.isArray(v) ? v.filter((a) => a && typeof a.id === "string") : [];
+    const parsed = JSON.parse(row.action);
+    return Array.isArray(parsed) ? parsed.filter((action) => action && typeof action.id === "string") : [];
   } catch {
     return [];
   }
@@ -151,9 +151,9 @@ function newId(): string {
 
 /** Local midnight of an instant (the box TZ — America/Mexico_City, no DST). */
 function localMidnight(ms: number): Date {
-  const d = new Date(ms);
-  d.setHours(0, 0, 0, 0);
-  return d;
+  const date = new Date(ms);
+  date.setHours(0, 0, 0, 0);
+  return date;
 }
 
 /**
@@ -168,9 +168,9 @@ function localMidnight(ms: number): Date {
 export const WHEN_SEEN_FROM = Number(process.env.WHEN_SEEN_FROM ?? 8);
 export const WHEN_SEEN_UNTIL = Number(process.env.WHEN_SEEN_UNTIL ?? 21);
 function whenSeenFrom(day: Date): Date {
-  const d = new Date(day);
-  d.setHours(WHEN_SEEN_FROM, 0, 0, 0);
-  return d;
+  const date = new Date(day);
+  date.setHours(WHEN_SEEN_FROM, 0, 0, 0);
+  return date;
 }
 
 export function computeNotifyAt(
@@ -330,9 +330,9 @@ export class TimersRepo {
  * "YYYY-MM-DD HH:MM:SS" (UTC, no zone), which Date.parse would misread as LOCAL time — so we
  * normalise that form to UTC ISO. Values we wrote ourselves are already ISO-with-Z and pass through.
  */
-function parseStoredTime(s: string): number {
-  const sqlForm = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(s);
-  return Date.parse(sqlForm ? s.replace(" ", "T") + "Z" : s);
+function parseStoredTime(stored: string): number {
+  const sqlForm = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(stored);
+  return Date.parse(sqlForm ? stored.replace(" ", "T") + "Z" : stored);
 }
 
 /** Elapsed seconds for a stopwatch row, measured to `nowIso` (or its stopped_at). */

@@ -24,7 +24,7 @@ export class NodesRepo {
   }
 
   all(): any[] {
-    return (allStmt.all() as { data: string }[]).map((r) => JSON.parse(r.data));
+    return (allStmt.all() as { data: string }[]).map((row) => JSON.parse(row.data));
   }
 
   delete(id: string): void {

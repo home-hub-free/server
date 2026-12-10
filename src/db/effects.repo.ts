@@ -132,8 +132,8 @@ interface EffectRow {
 }
 
 /** The temporary-rule fields of a row, only when it is one (standing rules keep their exact shape). */
-function onceOf(r: EffectRow): Pick<Effect, "once" | "expiresAt" | "firedAt"> {
-  return r.once ? { once: true, expiresAt: r.expires_at, firedAt: r.fired_at } : {};
+function onceOf(row: EffectRow): Pick<Effect, "once" | "expiresAt" | "firedAt"> {
+  return row.once ? { once: true, expiresAt: row.expires_at, firedAt: row.fired_at } : {};
 }
 interface ArmRow {
   id: number;
@@ -149,41 +149,41 @@ interface CondRow {
   value: string | null;
 }
 
-function rowToTrigger(r: EffectRow): Trigger {
-  return r.trigger_source === "time"
-    ? { source: "time", at: r.trigger_at ?? "" }
-    : { source: "sensor", nodeId: r.trigger_node ?? "", channel: r.trigger_channel ?? "" };
+function rowToTrigger(row: EffectRow): Trigger {
+  return row.trigger_source === "time"
+    ? { source: "time", at: row.trigger_at ?? "" }
+    : { source: "sensor", nodeId: row.trigger_node ?? "", channel: row.trigger_channel ?? "" };
 }
 
-function rowToCondition(r: CondRow): Condition {
-  const v = r.value === null ? null : JSON.parse(r.value);
-  switch (r.kind) {
+function rowToCondition(row: CondRow): Condition {
+  const value = row.value === null ? null : JSON.parse(row.value);
+  switch (row.kind) {
     case "dow":
-      return { kind: "dow", days: (v?.days ?? []) as number[] };
+      return { kind: "dow", days: (value?.days ?? []) as number[] };
     case "time":
-      return { kind: "time", op: r.op as "before" | "after" | "between", from: v?.from ?? "", to: v?.to };
+      return { kind: "time", op: row.op as "before" | "after" | "between", from: value?.from ?? "", to: value?.to };
     case "state":
-      return { kind: "state", nodeId: r.node_id ?? "", channel: r.channel ?? "", op: r.op as any, value: v };
+      return { kind: "state", nodeId: row.node_id ?? "", channel: row.channel ?? "", op: row.op as any, value: value };
     case "sensor":
     default:
-      return { kind: "sensor", nodeId: r.node_id ?? "", channel: r.channel ?? "", op: r.op as any, value: v };
+      return { kind: "sensor", nodeId: row.node_id ?? "", channel: row.channel ?? "", op: row.op as any, value: value };
   }
 }
 
-function conditionToRow(arm_id: number, position: number, c: Condition) {
+function conditionToRow(arm_id: number, position: number, condition: Condition) {
   const base = {
     arm_id,
     position,
-    kind: c.kind,
+    kind: condition.kind,
     node_id: null as string | null,
     channel: null as string | null,
     op: null as string | null,
     value: null as string | null,
   };
-  if (c.kind === "dow") return { ...base, value: JSON.stringify({ days: c.days }) };
-  if (c.kind === "time") return { ...base, op: c.op, value: JSON.stringify({ from: c.from, to: c.to }) };
+  if (condition.kind === "dow") return { ...base, value: JSON.stringify({ days: condition.days }) };
+  if (condition.kind === "time") return { ...base, op: condition.op, value: JSON.stringify({ from: condition.from, to: condition.to }) };
   // sensor | state
-  return { ...base, node_id: c.nodeId, channel: c.channel, op: c.op, value: JSON.stringify(c.value) };
+  return { ...base, node_id: condition.nodeId, channel: condition.channel, op: condition.op, value: JSON.stringify(condition.value) };
 }
 
 export class EffectsRepo {
@@ -209,7 +209,7 @@ export class EffectsRepo {
   setAll(effects: Effect[]): void {
     const replaceAll = db.transaction((items: Effect[]) => {
       delEffects().run(); // ON DELETE CASCADE clears arms + conditions
-      for (const e of items) this.insertOne(e);
+      for (const effect of items) this.insertOne(effect);
     });
     replaceAll(effects || []);
   }
@@ -258,10 +258,10 @@ export class EffectsRepo {
    */
   findDuplicate(effect: Effect, excludeId?: number): number | null {
     const target = canonicalEffect(effect);
-    for (const s of this.summaries()) {
-      if (excludeId !== undefined && s.id === excludeId) continue;
-      if (s.once && (s.firedAt || !s.enabled)) continue; // a used-up or lapsed temporary rule blocks nothing
-      if (canonicalEffect(s) === target) return s.id;
+    for (const summary of this.summaries()) {
+      if (excludeId !== undefined && summary.id === excludeId) continue;
+      if (summary.once && (summary.firedAt || !summary.enabled)) continue; // a used-up or lapsed temporary rule blocks nothing
+      if (canonicalEffect(summary) === target) return summary.id;
     }
     return null;
   }
@@ -273,21 +273,21 @@ export class EffectsRepo {
    * arms have no external references). Returns false if no rule has that id.
    */
   update(id: number, effect: Effect): boolean {
-    const run = db.transaction((eid: number, e: Effect): boolean => {
-      const t = e.trigger;
+    const run = db.transaction((eid: number, next: Effect): boolean => {
+      const trigger = next.trigger;
       const res = updEffect().run({
         id: eid,
-        trigger_source: t.source,
-        trigger_node: t.source === "sensor" ? t.nodeId : null,
-        trigger_channel: t.source === "sensor" ? t.channel : null,
-        trigger_at: t.source === "time" ? t.at : null,
-        enabled: e.enabled === false ? 0 : 1,
-        once: e.once ? 1 : 0,
-        expires_at: e.once ? e.expiresAt ?? null : null,
+        trigger_source: trigger.source,
+        trigger_node: trigger.source === "sensor" ? trigger.nodeId : null,
+        trigger_channel: trigger.source === "sensor" ? trigger.channel : null,
+        trigger_at: trigger.source === "time" ? trigger.at : null,
+        enabled: next.enabled === false ? 0 : 1,
+        once: next.once ? 1 : 0,
+        expires_at: next.once ? next.expiresAt ?? null : null,
       });
       if (res.changes === 0) return false; // unknown id — nothing to replace
       delArmsByEffect().run(eid); // ON DELETE CASCADE clears these arms' conditions
-      this.insertArms(eid, e.arms);
+      this.insertArms(eid, next.arms);
       return true;
     });
     return run(id, effect);
@@ -303,19 +303,19 @@ export class EffectsRepo {
     return updEffectEnabled().run(enabled ? 1 : 0, id).changes > 0;
   }
 
-  private insertOne(e: Effect): number {
-    const t = e.trigger;
+  private insertOne(effect: Effect): number {
+    const trigger = effect.trigger;
     const info = insEffect().run({
-      trigger_source: t.source,
-      trigger_node: t.source === "sensor" ? t.nodeId : null,
-      trigger_channel: t.source === "sensor" ? t.channel : null,
-      trigger_at: t.source === "time" ? t.at : null,
-      enabled: e.enabled === false ? 0 : 1,
-      once: e.once ? 1 : 0,
-      expires_at: e.once ? e.expiresAt ?? null : null,
+      trigger_source: trigger.source,
+      trigger_node: trigger.source === "sensor" ? trigger.nodeId : null,
+      trigger_channel: trigger.source === "sensor" ? trigger.channel : null,
+      trigger_at: trigger.source === "time" ? trigger.at : null,
+      enabled: effect.enabled === false ? 0 : 1,
+      once: effect.once ? 1 : 0,
+      expires_at: effect.once ? effect.expiresAt ?? null : null,
     });
     const effectId = Number(info.lastInsertRowid);
-    this.insertArms(effectId, e.arms);
+    this.insertArms(effectId, effect.arms);
     return effectId;
   }
 
@@ -331,7 +331,7 @@ export class EffectsRepo {
         set_value: JSON.stringify(arm.set.value),
       });
       const armId = Number(armInfo.lastInsertRowid);
-      arm.when.forEach((c, ci) => insCond().run(conditionToRow(armId, ci, c)));
+      arm.when.forEach((condition, ci) => insCond().run(conditionToRow(armId, ci, condition)));
     });
   }
 

@@ -23,7 +23,7 @@ export function createNode(id: string, name: string, ip?: string): Node {
 }
 
 export function findNode(id: string): Node | undefined {
-  return nodes.find((n) => String(n.id) === String(id));
+  return nodes.find((node) => String(node.id) === String(id));
 }
 
 export function pullIpFromAddress(address: Request["ip"]): string {
@@ -131,15 +131,15 @@ export function isSensorNode(node: Node): boolean {
   return SENSOR_CATEGORIES.has(node.category) || node.isSensor === true;
 }
 
-export const deviceNodes = () => nodes.filter((n) => !isSensorNode(n));
+export const deviceNodes = () => nodes.filter((node) => !isSensorNode(node));
 export const sensorNodes = () => nodes.filter(isSensorNode);
 
 export function getNodes() {
-  return nodes.map((n) => n.toClientData());
+  return nodes.map((node) => node.toClientData());
 }
 
 export function getDeviceNodes() {
-  return deviceNodes().map((n) => n.toClientData());
+  return deviceNodes().map((node) => node.toClientData());
 }
 
 export function getSensorNodes() {
@@ -200,12 +200,12 @@ export function applyDeclaredChannels(node: Node, channels: any): void {
 
 /** Fold a {key,value} channel-reading array into the value blob. */
 export function mergeChannelReadings(node: Node, channels: any[]): void {
-  channels.forEach((c) => {
-    if (!c || c.key == null) return;
+  channels.forEach((channel) => {
+    if (!channel || channel.key == null) return;
     if (node.value && typeof node.value === "object") {
-      node.value[c.key] = c.value;
+      node.value[channel.key] = channel.value;
     } else {
-      node.value = c.value;
+      node.value = channel.value;
     }
   });
 }
@@ -228,13 +228,13 @@ export function coolerControl(node: Node): { fan?: boolean; water?: boolean } | 
   if (node.category !== "evap-cooler") return null;
   if (!node.canAutoTrigger()) return null;
 
-  const v = node.value ?? {};
+  const value = node.value ?? {};
   const updates = computeCoolerUpdates({
-    roomTemp: v["room-temp"],
-    unitTemp: v["unit-temp"],
-    target: v.target,
-    fan: v.fan,
-    water: v.water,
+    roomTemp: value["room-temp"],
+    unitTemp: value["unit-temp"],
+    target: value.target,
+    fan: value.fan,
+    water: value.water,
   });
 
   return Object.keys(updates).length ? updates : null;
