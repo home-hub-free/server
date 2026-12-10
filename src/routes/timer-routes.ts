@@ -1,5 +1,6 @@
 import { Express, Request, Response } from "express";
-import { TimersRepo, TimerRow, TimerAction, elapsedSeconds, actionsOf } from "../db/timers.repo";
+import { TimersRepo, elapsedSeconds, actionsOf } from "../db/timers.repo";
+import { TimerRow, TimerAction } from "../db/timers.types";
 import { resolveFireAt } from "../timers/scheduler";
 import { notifyAgendaChanged } from "../timers/agenda-events";
 import { parseRecurrence } from "../timers/recurrence";

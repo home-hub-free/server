@@ -1,6 +1,6 @@
 // Agenda read model (LOCAL_AGENDA): rows → dated occurrences in the /events wire shape.
 import { eventAnnouncement, expandAgenda, parseWhen, relativeDay, rowMatchesOwner } from "./agenda";
-import type { TimerRow } from "../db/timers.repo";
+import type { TimerRow } from "../db/timers.types";
 
 const row = (o: Partial<TimerRow>): TimerRow => ({
   id: "r1", kind: "event", label: null, message: null, zone: null, for_person: null, fire_at: null, started_at: "x",

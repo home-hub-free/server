@@ -1,4 +1,6 @@
-import { TimersRepo, TimerRow, TimerAction, actionsOf, WHEN_SEEN_FROM, WHEN_SEEN_UNTIL } from "../db/timers.repo";
+import { TimersRepo, actionsOf } from "../db/timers.repo";
+import { TimerRow, TimerAction } from "../db/timers.types";
+import { WHEN_SEEN_FROM, WHEN_SEEN_UNTIL } from "../db/timers-notify";
 import { liveRooms } from "../ambient/live-rooms";
 import { awayNow } from "../home/home-now";
 import type { RoomDigest } from "../ambient/room-digest";

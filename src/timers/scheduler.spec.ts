@@ -1,7 +1,9 @@
 // Scheduler firing logic + relative/absolute fire-time resolution, with the clock + sink injected
 // (no real interval, no audio). Runs against the in-memory test DB via the shared repo.
 import { fireDue, resolveFireAt, planDelivery, personZone } from "./scheduler";
-import { TimersRepo, TimerRow, computeNotifyAt } from "../db/timers.repo";
+import { TimersRepo } from "../db/timers.repo";
+import { TimerRow } from "../db/timers.types";
+import { computeNotifyAt } from "../db/timers-notify";
 import type { RoomDigest } from "../ambient/room-digest";
 
 const repo = new TimersRepo();

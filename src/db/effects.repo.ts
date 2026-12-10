@@ -1,4 +1,3 @@
-import type { Statement } from "better-sqlite3";
 import { db } from "./connection";
 import {
   CategoryResolver,
@@ -6,14 +5,18 @@ import {
   denormalizeAll,
   normalizeAll,
 } from "./effects-normalize";
-import type { Arm, Condition, Effect, SetAction, Trigger } from "../automation/effect.model";
+import type { Arm, Effect, SetAction, Trigger } from "../automation/effect.model";
 import {
-  effectToFlat,
   effectsToFlatList,
   flatListToEffects,
   flatToEffect,
 } from "../automation/effect-compat";
 import { canonicalEffect } from "../automation/effect-canonical";
+import { ArmRow, CondRow, EffectRow, conditionToRow, onceOf, rowToCondition, rowToTrigger } from "./effects.rows";
+import {
+  selEffects, selArms, selConds, delEffects, delEffectById, delArmsByEffect, updEffect,
+  updEffectEnabled, updEffectFired, lapseOnce, sweepOnce, insEffect, insArm, insCond,
+} from "./effects.statements";
 
 export interface IEffect {
   set: {
@@ -54,138 +57,6 @@ export interface EffectSummary {
  *     the `IEffect` `get()/set()` shim — the `when → set` shape the dashboard
  *     speaks, adapted via `effect-compat.ts`.
  */
-// Statements are prepared lazily (first use), never at module load.
-type Stmt = Statement<unknown[]>;
-let _selEffects: Stmt | undefined;
-let _selArms: Stmt | undefined;
-let _selConds: Stmt | undefined;
-let _delEffects: Stmt | undefined;
-let _delEffectById: Stmt | undefined;
-let _delArmsByEffect: Stmt | undefined;
-let _updEffect: Stmt | undefined;
-let _updEffectEnabled: Stmt | undefined;
-let _updEffectFired: Stmt | undefined;
-let _lapseOnce: Stmt | undefined;
-let _sweepOnce: Stmt | undefined;
-let _insEffect: Stmt | undefined;
-let _insArm: Stmt | undefined;
-let _insCond: Stmt | undefined;
-
-const selEffects = () =>
-  (_selEffects ??= db.prepare(
-    `SELECT id, trigger_source, trigger_node, trigger_channel, trigger_at, enabled, once, expires_at, fired_at
-     FROM effects ORDER BY id`,
-  ));
-const selArms = () =>
-  (_selArms ??= db.prepare(
-    `SELECT id, set_node, set_channel, set_value FROM effect_arms
-     WHERE effect_id = ? ORDER BY position`,
-  ));
-const selConds = () =>
-  (_selConds ??= db.prepare(
-    `SELECT kind, node_id, channel, op, value FROM effect_conditions
-     WHERE arm_id = ? ORDER BY position`,
-  ));
-const delEffects = () => (_delEffects ??= db.prepare("DELETE FROM effects"));
-const delEffectById = () => (_delEffectById ??= db.prepare("DELETE FROM effects WHERE id = ?"));
-const delArmsByEffect = () => (_delArmsByEffect ??= db.prepare("DELETE FROM effect_arms WHERE effect_id = ?"));
-const updEffect = () =>
-  (_updEffect ??= db.prepare(
-    `UPDATE effects SET trigger_source = @trigger_source, trigger_node = @trigger_node,
-       trigger_channel = @trigger_channel, trigger_at = @trigger_at, enabled = @enabled,
-       once = @once, expires_at = @expires_at, updated_at = datetime('now')
-     WHERE id = @id`,
-  ));
-const updEffectEnabled = () => (_updEffectEnabled ??= db.prepare("UPDATE effects SET enabled = ? WHERE id = ?"));
-const updEffectFired = () =>
-  (_updEffectFired ??= db.prepare("UPDATE effects SET fired_at = ?, enabled = 0 WHERE id = ? AND once = 1 AND fired_at IS NULL"));
-const lapseOnce = () =>
-  (_lapseOnce ??= db.prepare("UPDATE effects SET enabled = 0 WHERE once = 1 AND fired_at IS NULL AND enabled = 1 AND expires_at <= ?"));
-const sweepOnce = () =>
-  (_sweepOnce ??= db.prepare("DELETE FROM effects WHERE once = 1 AND COALESCE(fired_at, expires_at) <= ?"));
-const insEffect = () =>
-  (_insEffect ??= db.prepare(
-    `INSERT INTO effects (trigger_source, trigger_node, trigger_channel, trigger_at, enabled, once, expires_at)
-     VALUES (@trigger_source, @trigger_node, @trigger_channel, @trigger_at, @enabled, @once, @expires_at)`,
-  ));
-const insArm = () =>
-  (_insArm ??= db.prepare(
-    `INSERT INTO effect_arms (effect_id, position, set_node, set_channel, set_value)
-     VALUES (@effect_id, @position, @set_node, @set_channel, @set_value)`,
-  ));
-const insCond = () =>
-  (_insCond ??= db.prepare(
-    `INSERT INTO effect_conditions (arm_id, position, kind, node_id, channel, op, value)
-     VALUES (@arm_id, @position, @kind, @node_id, @channel, @op, @value)`,
-  ));
-
-interface EffectRow {
-  id: number;
-  trigger_source: string;
-  trigger_node: string | null;
-  trigger_channel: string | null;
-  trigger_at: string | null;
-  enabled: number;
-  once: number;
-  expires_at: string | null;
-  fired_at: string | null;
-}
-
-/** The temporary-rule fields of a row, only when it is one (standing rules keep their exact shape). */
-function onceOf(row: EffectRow): Pick<Effect, "once" | "expiresAt" | "firedAt"> {
-  return row.once ? { once: true, expiresAt: row.expires_at, firedAt: row.fired_at } : {};
-}
-interface ArmRow {
-  id: number;
-  set_node: string;
-  set_channel: string;
-  set_value: string;
-}
-interface CondRow {
-  kind: string;
-  node_id: string | null;
-  channel: string | null;
-  op: string | null;
-  value: string | null;
-}
-
-function rowToTrigger(row: EffectRow): Trigger {
-  return row.trigger_source === "time"
-    ? { source: "time", at: row.trigger_at ?? "" }
-    : { source: "sensor", nodeId: row.trigger_node ?? "", channel: row.trigger_channel ?? "" };
-}
-
-function rowToCondition(row: CondRow): Condition {
-  const value = row.value === null ? null : JSON.parse(row.value);
-  switch (row.kind) {
-    case "dow":
-      return { kind: "dow", days: (value?.days ?? []) as number[] };
-    case "time":
-      return { kind: "time", op: row.op as "before" | "after" | "between", from: value?.from ?? "", to: value?.to };
-    case "state":
-      return { kind: "state", nodeId: row.node_id ?? "", channel: row.channel ?? "", op: row.op as any, value: value };
-    case "sensor":
-    default:
-      return { kind: "sensor", nodeId: row.node_id ?? "", channel: row.channel ?? "", op: row.op as any, value: value };
-  }
-}
-
-function conditionToRow(arm_id: number, position: number, condition: Condition) {
-  const base = {
-    arm_id,
-    position,
-    kind: condition.kind,
-    node_id: null as string | null,
-    channel: null as string | null,
-    op: null as string | null,
-    value: null as string | null,
-  };
-  if (condition.kind === "dow") return { ...base, value: JSON.stringify({ days: condition.days }) };
-  if (condition.kind === "time") return { ...base, op: condition.op, value: JSON.stringify({ from: condition.from, to: condition.to }) };
-  // sensor | state
-  return { ...base, node_id: condition.nodeId, channel: condition.channel, op: condition.op, value: JSON.stringify(condition.value) };
-}
-
 export class EffectsRepo {
   // --- Canonical dynamic surface ------------------------------------------
 

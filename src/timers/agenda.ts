@@ -6,7 +6,8 @@
  *     `{id,title,start,end,all_day,calendar,day}` with LOCAL-naive ISO starts like "2026-07-03T09:00").
  * Pure over the rows + a clock so it's unit-testable without the DB.
  */
-import { actionsOf, type TimerAction, type TimerRow } from "../db/timers.repo";
+import { actionsOf } from "../db/timers.repo";
+import { type TimerAction, type TimerRow } from "../db/timers.types";
 import { describeRecurrence, occurrencesBetween, parseRecurrence } from "./recurrence";
 
 export interface Occurrence {

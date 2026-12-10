@@ -1,6 +1,8 @@
 import { randomUUID } from "crypto";
 import { db } from "./connection";
 import { parseRecurrence } from "../timers/recurrence";
+import { computeNotifyAt } from "./timers-notify";
+import type { CreateTimerInput, TimerAction, TimerRow, TimerStatus, UpdateTimerInput } from "./timers.types";
 
 /**
  * Store for user-facing timers, reminders, calendar events and time-tracking ("stopwatch") entries —
@@ -20,17 +22,6 @@ import { parseRecurrence } from "../timers/recurrence";
  * The repo keeps no clock of its own: `due()` is parameterised by `nowIso` and the scheduler owns
  * the tick. That keeps the firing logic unit-testable with a fake clock.
  */
-export type TimerKind = "timer" | "reminder" | "event" | "stopwatch";
-
-/** A device write the scheduler performs when the row fires — a deferred spoken command («apaga la luz de la
- *  cocina en diez minutos»). Executed through the same write policy as a live user command (bypasses + latches
- *  the manual lock; a `setting` channel is a setpoint). */
-export interface TimerAction {
-  id: string;
-  value: unknown;
-  channel?: string;
-}
-
 /** Parse the row's JSON `action` column; [] when none / unparsable. */
 export function actionsOf(row: { action?: string | null }): TimerAction[] {
   if (!row.action) return [];
@@ -40,72 +31,6 @@ export function actionsOf(row: { action?: string | null }): TimerAction[] {
   } catch {
     return [];
   }
-}
-export type TimerStatus = "pending" | "fired" | "cancelled" | "running" | "stopped";
-
-export interface TimerRow {
-  id: string;
-  kind: TimerKind;
-  label: string | null;
-  message: string | null;
-  zone: string | null;
-  /** Person-targeted reminder/event: their id or display name. The delivery zone is late-bound (resolved
-   *  to wherever they are at fire time); null for a general/house-wide item. See PERCEPTION_TO_AGENT_PLAN §3.5. */
-  for_person: string | null;
-  /** ISO fire time (timer/reminder) or the START of the current occurrence (event). */
-  fire_at: string | null;
-  started_at: string;
-  stopped_at: string | null;
-  status: TimerStatus;
-  created_at: string;
-  // ── agenda columns (LOCAL_AGENDA) ──
-  title: string | null;
-  end_at: string | null;
-  all_day: number; // SQLite boolean (0/1)
-  recurrence: string | null;
-  remind_min: number | null;
-  /** Derived: when the scheduler announces this row (fire_at − remind_min for events; fire_at otherwise). */
-  notify_at: string | null;
-  notes: string | null;
-  created_by: string | null;
-  /** JSON-encoded TimerAction[]; null for a plain announcement. */
-  action: string | null;
-}
-
-export interface CreateTimerInput {
-  kind: TimerKind;
-  label?: string | null;
-  message?: string | null;
-  zone?: string | null;
-  /** Person-targeted: their id or display name (late-bound zone). Omit for house-wide. */
-  forPerson?: string | null;
-  /** ISO8601 fire time (timer/reminder) / start (event); required except for stopwatch. */
-  fireAt?: string | null;
-  title?: string | null;
-  endAt?: string | null;
-  allDay?: boolean;
-  recurrence?: string | null;
-  /** Minutes before `fireAt` to announce an event (null = silent). Ignored for timer/reminder (= 0). */
-  remindMin?: number | null;
-  notes?: string | null;
-  createdBy?: string | null;
-  /** Device writes performed at fire time (deferred command). */
-  action?: TimerAction[] | null;
-}
-
-/** The editable subset for PATCH (agenda-routes). `null` clears a nullable field. */
-export interface UpdateTimerInput {
-  label?: string | null;
-  message?: string | null;
-  zone?: string | null;
-  forPerson?: string | null;
-  fireAt?: string | null;
-  title?: string | null;
-  endAt?: string | null;
-  allDay?: boolean;
-  recurrence?: string | null;
-  remindMin?: number | null;
-  notes?: string | null;
 }
 
 const insertStmt = db.prepare(
@@ -147,52 +72,6 @@ const advanceStmt = db.prepare(
 /** Short, human-quotable id (the reader reads it from the timer list, then cancels by it). */
 function newId(): string {
   return randomUUID().replace(/-/g, "").slice(0, 8);
-}
-
-/** Local midnight of an instant (the box TZ — America/Mexico_City, no DST). */
-function localMidnight(ms: number): Date {
-  const date = new Date(ms);
-  date.setHours(0, 0, 0, 0);
-  return date;
-}
-
-/**
- * When the scheduler should speak this row:
- *  - timer / reminder → at fire_at (remind_min is meaningless: the reminder IS the announcement);
- *  - timed event      → fire_at − remind_min; null remind_min = a silent calendar entry;
- *  - all-day event    → 08:00 local on the day (remind_min < 1 day) or 08:00 the day before (≥ 1 day),
- *                       since "15 minutes before midnight" is never what anyone means.
- */
-/** The hours a reminder «cuando te vea» may be said in: from WHEN_SEEN_FROM (8) to WHEN_SEEN_UNTIL (21), the house's
- *  waking hours. Nobody chose a time for it, so it is never said in the night. */
-export const WHEN_SEEN_FROM = Number(process.env.WHEN_SEEN_FROM ?? 8);
-export const WHEN_SEEN_UNTIL = Number(process.env.WHEN_SEEN_UNTIL ?? 21);
-function whenSeenFrom(day: Date): Date {
-  const date = new Date(day);
-  date.setHours(WHEN_SEEN_FROM, 0, 0, 0);
-  return date;
-}
-
-export function computeNotifyAt(
-  kind: TimerKind,
-  fireAt: string | null,
-  remindMin: number | null | undefined,
-  allDay: boolean,
-): string | null {
-  if (!fireAt || kind === "stopwatch") return null;
-  const fire = Date.parse(fireAt);
-  if (Number.isNaN(fire)) return null;
-  // A reminder with no hour («cuando te vea», David 2026-12-03) is due from the start of its day's waking hours; the
-  // scheduler then holds it until its person is seen (scheduler.ts planDelivery).
-  if (kind === "reminder" && allDay) return whenSeenFrom(localMidnight(fire)).toISOString();
-  if (kind !== "event") return new Date(fire).toISOString();
-  if (remindMin == null) return null;
-  if (allDay) {
-    const eight = whenSeenFrom(localMidnight(fire));
-    if (remindMin >= 1440) eight.setDate(eight.getDate() - 1);
-    return eight.toISOString();
-  }
-  return new Date(fire - Math.max(0, remindMin) * 60_000).toISOString();
 }
 
 export class TimersRepo {

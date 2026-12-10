@@ -1,5 +1,6 @@
 import { Express, Request, Response } from "express";
-import { TimersRepo, TimerRow, TimerAction, UpdateTimerInput } from "../db/timers.repo";
+import { TimersRepo } from "../db/timers.repo";
+import { TimerRow, TimerAction, UpdateTimerInput } from "../db/timers.types";
 import { usersRepo } from "../db/users.repo";
 import { requireAuth } from "../auth/middleware";
 import { expandAgenda, fmtLocalDate, parseLocalDate, parseWhen, rowMatchesOwner, Occurrence } from "../timers/agenda";
