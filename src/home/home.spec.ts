@@ -9,7 +9,10 @@ import { phonesRepo } from "../db/phones.repo";
 import { findNode } from "../handlers/node.handler";
 import { AWAY_AFTER_MS, RETURN_AFTER_MS, houseIs, whereIs } from "./home";
 import { parseNeighbours, subnet } from "./knock";
-import { ANYONE_ID, __resetHome, awayNow, homeNow, memberNodeId, setStays, step } from "./driver";
+import { __resetHome, setStays } from "./driver";
+import { awayNow, homeNow } from "./home-now";
+import { ANYONE_ID, memberNodeId } from "./home-sensors";
+import { step } from "./home-step";
 
 const T0 = Date.parse("2026-12-09T10:00:00Z");
 const MIN = 60_000;

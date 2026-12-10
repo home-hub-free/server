@@ -3,7 +3,9 @@ import { isOwner, requireAuth, requireMember } from "../auth/middleware";
 import { phonesRepo } from "../db/phones.repo";
 import { usersRepo } from "../db/users.repo";
 import { AWAY_AFTER_MS } from "../home/home";
-import { homeNow, pair, seenOn, setStays, unpair } from "../home/driver";
+import { setStays } from "../home/driver";
+import { homeNow } from "../home/home-now";
+import { pair, seenOn, unpair } from "../home/home-pairing";
 
 /** The address a request came from. Behind the box's own nginx it is the `X-Real-IP` nginx wrote; that header is only
  *  believed from the box itself. */

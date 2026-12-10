@@ -1,6 +1,6 @@
 import { TimersRepo, TimerRow, TimerAction, actionsOf, WHEN_SEEN_FROM, WHEN_SEEN_UNTIL } from "../db/timers.repo";
 import { liveRooms } from "../ambient/live-rooms";
-import { awayNow } from "../home/driver";
+import { awayNow } from "../home/home-now";
 import type { RoomDigest } from "../ambient/room-digest";
 import { log, EVENT_TYPES } from "../logger";
 import { nextOccurrence, parseRecurrence } from "./recurrence";

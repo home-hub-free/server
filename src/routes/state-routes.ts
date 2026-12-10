@@ -19,7 +19,7 @@ import { requireAuth } from "../auth/middleware";
 import { presenceByZone, liveRooms } from "../ambient/live-rooms";
 import { dayPart } from "../ambient/daypart";
 import { speakGain } from "../ambient/speak-gain";
-import { homeNow } from "../home/driver";
+import { homeNow } from "../home/home-now";
 
 interface DeviceSnap {
   id: string;
