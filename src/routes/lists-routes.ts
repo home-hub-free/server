@@ -26,18 +26,18 @@ export function initListsRoutes(app: Express) {
   app.get("/lists/history", (req, res) => res.json({ ok: true, history: listsRepo.history(req.query.list ? String(req.query.list) : undefined) }));
 
   app.get("/lists/:id", (req, res) => {
-    const l = listsRepo.get(String(req.params.id));
-    return l ? res.json({ ok: true, list: l }) : res.status(404).json({ ok: false, error: "not found" });
+    const list = listsRepo.get(String(req.params.id));
+    return list ? res.json({ ok: true, list: list }) : res.status(404).json({ ok: false, error: "not found" });
   });
 
   // A list made on purpose, still empty («crea una lista de mandado», the dashboard's «Lista nueva»).
   app.post("/lists", requireAuth, (req, res) => {
     try {
-      const l = listsRepo.ensure(String(req.body?.name ?? ""));
-      changed(l.id);
-      return res.json({ ok: true, list: l });
-    } catch (e: any) {
-      return res.status(400).json({ ok: false, error: e.message });
+      const list = listsRepo.ensure(String(req.body?.name ?? ""));
+      changed(list.id);
+      return res.json({ ok: true, list: list });
+    } catch (error: any) {
+      return res.status(400).json({ ok: false, error: error.message });
     }
   });
 
@@ -49,8 +49,8 @@ export function initListsRoutes(app: Express) {
       const out = listsRepo.addItem(String(list || "pendientes"), String(text ?? ""), who);
       changed(String(list || "pendientes"));
       return res.json({ ok: true, ...out });
-    } catch (e: any) {
-      return res.status(400).json({ ok: false, error: e.message });
+    } catch (error: any) {
+      return res.status(400).json({ ok: false, error: error.message });
     }
   });
 
@@ -65,10 +65,10 @@ export function initListsRoutes(app: Express) {
   });
 
   app.delete("/lists/:id/items", requireAuth, (req, res) => {
-    const l = listsRepo.get(String(req.params.id));
-    if (!l) return res.status(404).json({ ok: false, error: "not found" });
-    const removed = listsRepo.clear(l.id);
-    changed(l.id);
+    const list = listsRepo.get(String(req.params.id));
+    if (!list) return res.status(404).json({ ok: false, error: "not found" });
+    const removed = listsRepo.clear(list.id);
+    changed(list.id);
     return res.json({ ok: true, removed });
   });
 

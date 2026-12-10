@@ -61,21 +61,21 @@ export function initHomeRoutes(app: Express): void {
     const now = Date.now();
     const from = new Date(now - days * 86_400_000).toISOString();
     const gaps = phonesRepo.gapsSince(from);
-    const names = new Map(usersRepo.list().map((u) => [u.id, u.displayName]));
-    const phones = phonesRepo.all().map((p) => {
-      const mine = gaps.filter((g) => g.user_id === p.user_id).map((g) => {
-        const s = Math.round(((g.to_ts ? Date.parse(g.to_ts) : now) - Date.parse(g.from_ts)) / 1000);
-        return { from: g.from_ts, to: g.to_ts, seconds: s, seenInside: !!g.seen_inside };
+    const names = new Map(usersRepo.list().map((user) => [user.id, user.displayName]));
+    const phones = phonesRepo.all().map((phone) => {
+      const mine = gaps.filter((gap) => gap.user_id === phone.user_id).map((gap) => {
+        const seconds = Math.round(((gap.to_ts ? Date.parse(gap.to_ts) : now) - Date.parse(gap.from_ts)) / 1000);
+        return { from: gap.from_ts, to: gap.to_ts, seconds: seconds, seenInside: !!gap.seen_inside };
       });
-      const short = mine.filter((g) => g.seconds * 1000 < AWAY_AFTER_MS);
+      const short = mine.filter((gap) => gap.seconds * 1000 < AWAY_AFTER_MS);
       return {
-        user: p.user_id, name: names.get(p.user_id) ?? p.user_id, label: p.label, pairedAt: p.paired_at, lastAnswer: p.last_answer,
+        user: phone.user_id, name: names.get(phone.user_id) ?? phone.user_id, label: phone.label, pairedAt: phone.paired_at, lastAnswer: phone.last_answer,
         // Silences shorter than the away wait: the phone was most likely home and slow to answer.
         blips: short.length,
-        longestBlipS: short.reduce((m, g) => Math.max(m, g.seconds), 0),
+        longestBlipS: short.reduce((longest, gap) => Math.max(longest, gap.seconds), 0),
         // Silences past the away wait: the person was out — or, with seenInside, in the house (the phone alone was wrong).
         outs: mine.length - short.length,
-        wrongAways: mine.filter((g) => g.seenInside).length,
+        wrongAways: mine.filter((gap) => gap.seenInside).length,
         gaps: mine,
       };
     });

@@ -19,8 +19,8 @@ export function initProfileRoutes(app: Express) {
   app.get('/profiles', requireMember, async (request, response) => {
     const user = request.user!;
     try {
-      const r = await axios.get(`${LISTEN_URL}/api/profiles`, { params: isOwner(user) ? {} : { who: user.id }, headers: headers(), timeout: 5000 });
-      response.send(r.data);
+      const upstream = await axios.get(`${LISTEN_URL}/api/profiles`, { params: isOwner(user) ? {} : { who: user.id }, headers: headers(), timeout: 5000 });
+      response.send(upstream.data);
     } catch {
       response.status(502).send({ error: 'listen service unreachable' });
     }
@@ -31,8 +31,8 @@ export function initProfileRoutes(app: Express) {
     if (!['seen', 'word', 'birthday'].includes(kind) || !Number.isInteger(id)) return response.status(400).send({ error: 'kind (seen | word | birthday) and id required' });
     try {
       // A member throws out only what is on their own card; the owner, on any.
-      const r = await axios.post(`${LISTEN_URL}/api/profiles/forget`, { kind, id, ...(isOwner(user) ? {} : { who: user.id }) }, { headers: headers(), timeout: 5000 });
-      response.send(r.data);
+      const upstream = await axios.post(`${LISTEN_URL}/api/profiles/forget`, { kind, id, ...(isOwner(user) ? {} : { who: user.id }) }, { headers: headers(), timeout: 5000 });
+      response.send(upstream.data);
     } catch {
       response.status(502).send({ error: 'listen service unreachable' });
     }

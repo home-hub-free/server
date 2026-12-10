@@ -40,7 +40,7 @@ async function pollCalibrationProgress(id: string, ip: string): Promise<void> {
     // Flip the UI into calibrating state at once — the device just returned 202.
     io.emit("sensor-update", { id, calibrating: true, calPct: 0 });
     while (Date.now() - startedAt < CAL_POLL_MAX_MS) {
-      await new Promise((r) => setTimeout(r, CAL_POLL_INTERVAL_MS));
+      await new Promise((resolve) => setTimeout(resolve, CAL_POLL_INTERVAL_MS));
       let status: any;
       try {
         status = (await axios.get(`http://${ip}/status`, { timeout: 3000 })).data;

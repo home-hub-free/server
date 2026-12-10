@@ -17,9 +17,9 @@ const ZONES_KEY = "zones";
 
 function resolveZones(): string[] {
   const stored: string[] = houseConfig.get(ZONES_KEY) || [];
-  const inUse = nodes.map((n) => n.zone).filter((z): z is string => !!z);
-  return Array.from(new Set([...stored, ...inUse])).sort((a, b) =>
-    a.localeCompare(b),
+  const inUse = nodes.map((node) => node.zone).filter((zone): zone is string => !!zone);
+  return Array.from(new Set([...stored, ...inUse])).sort((first, second) =>
+    first.localeCompare(second),
   );
 }
 
@@ -29,14 +29,14 @@ function normalizeZones(incoming: unknown): string[] {
   const seen = new Set<string>();
   const zones: string[] = [];
   for (const raw of list) {
-    const z = String(raw).trim();
-    if (!z) continue;
-    const key = z.toLowerCase();
+    const zone = String(raw).trim();
+    if (!zone) continue;
+    const key = zone.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
-    zones.push(z);
+    zones.push(zone);
   }
-  return zones.sort((a, b) => a.localeCompare(b));
+  return zones.sort((first, second) => first.localeCompare(second));
 }
 
 export function initZonesRoutes(app: Express) {

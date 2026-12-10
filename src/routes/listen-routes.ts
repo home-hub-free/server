@@ -13,15 +13,15 @@ import { requireAuth } from '../auth/middleware';
 
 const LISTEN_URL = process.env.LISTEN_URL || 'http://127.0.0.1:8144';
 const headers = () => ({ 'X-Hub-Service-Token': process.env.HUB_SERVICE_TOKEN || '' });
-const hour = (v: any) => Number.isInteger(v) && v >= 0 && v <= 23;
+const hour = (value: any) => Number.isInteger(value) && value >= 0 && value <= 23;
 
 export function initListenRoutes(app: Express) {
   app.get('/listen/room', requireAuth, async (request, response) => {
     const zone = typeof request.query.zone === 'string' ? request.query.zone.trim() : '';
     if (!zone) return response.status(400).send({ error: 'zone required' });
     try {
-      const r = await axios.get(`${LISTEN_URL}/api/room`, { params: { zone }, headers: headers(), timeout: 4000 });
-      response.send(r.data);
+      const upstream = await axios.get(`${LISTEN_URL}/api/room`, { params: { zone }, headers: headers(), timeout: 4000 });
+      response.send(upstream.data);
     } catch {
       response.status(502).send({ error: 'listen service unreachable' });
     }
@@ -37,8 +37,8 @@ export function initListenRoutes(app: Express) {
     else if (quiet !== undefined) return response.status(400).send({ error: 'quiet must be [from, to] hours (0-23) or null' });
     if (body.on === undefined && !('quiet' in body)) return response.status(400).send({ error: 'nothing to change' });
     try {
-      const r = await axios.post(`${LISTEN_URL}/api/room`, body, { headers: headers(), timeout: 8000 });
-      response.send(r.data);
+      const upstream = await axios.post(`${LISTEN_URL}/api/room`, body, { headers: headers(), timeout: 8000 });
+      response.send(upstream.data);
     } catch {
       response.status(502).send({ error: 'listen service unreachable' });
     }

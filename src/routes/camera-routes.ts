@@ -44,15 +44,15 @@ async function forward(
   body?: unknown,
 ): Promise<any | null> {
   try {
-    const r = await axios.request({
+    const upstream = await axios.request({
       method,
       url: `${VISION_URL}${path}`,
       data: body,
       timeout: TIMEOUT,
       validateStatus: () => true, // mirror everything, even 4xx/5xx
     });
-    response.status(r.status).send(r.data);
-    return r.status >= 200 && r.status < 300 ? r.data : null;
+    response.status(upstream.status).send(upstream.data);
+    return upstream.status >= 200 && upstream.status < 300 ? upstream.data : null;
   } catch {
     response.status(502).send({ error: "vision-service unreachable" });
     return null;

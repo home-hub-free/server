@@ -38,8 +38,8 @@ function coerceGroupValue(category: NodeCategory, value: boolean | number): bool
   if (category === "light" || category === "door") {
     return typeof value === "boolean" ? value : value > 0;
   }
-  const n = typeof value === "boolean" ? (value ? 100 : 0) : value;
-  return Math.max(0, Math.min(100, Math.round(n)));
+  const level = typeof value === "boolean" ? (value ? 100 : 0) : value;
+  return Math.max(0, Math.min(100, Math.round(level)));
 }
 
 export function initDeviceRoutes(app: Express) {
@@ -114,7 +114,7 @@ export function initDeviceRoutes(app: Express) {
     // Accept either a whole-value write or a channel-addressed one.
     const channelKey = request.body.channel;
     const channelRole =
-      channelKey != null ? (node.channels ?? []).find((c) => c.key === channelKey)?.role : undefined;
+      channelKey != null ? (node.channels ?? []).find((channel) => channel.key === channelKey)?.role : undefined;
 
     // Decide lock semantics from "is a human behind this write?" (see decideWritePolicy):
     // a dashboard/user-command write bypasses + latches `manual`; an agent-initiative write
@@ -171,27 +171,27 @@ export function initDeviceRoutes(app: Express) {
 
     const zoneFilter = typeof zone === "string" && zone.trim() ? zone.trim().toLowerCase() : undefined;
     const targets = nodes.filter(
-      (n) =>
-        GROUP_CATEGORIES.has(n.category) &&
-        (!category || n.category === category) &&
-        (!zoneFilter || (n.zone || "").toLowerCase() === zoneFilter),
+      (node) =>
+        GROUP_CATEGORIES.has(node.category) &&
+        (!category || node.category === category) &&
+        (!zoneFilter || (node.zone || "").toLowerCase() === zoneFilter),
     );
 
     Promise.all(
-      targets.map((n) => {
-        const base = { id: n.id, name: n.name, zone: n.zone || undefined, category: n.category };
+      targets.map((node) => {
+        const base = { id: node.id, name: node.name, zone: node.zone || undefined, category: node.category };
         // Per-node lock semantics (same policy as /device-update): an agent-initiative sweep
         // skips manually-locked devices instead of stomping them; a dashboard/user-command sweep
         // bypasses + latches. Skips are reported (ok:false + skipped) so the reader doesn't claim them.
-        const { skip, latch } = decideWritePolicy({ source, onBehalfOf, nodeManual: n.manual });
+        const { skip, latch } = decideWritePolicy({ source, onBehalfOf, nodeManual: node.manual });
         if (skip) {
-          log(EVENT_TYPES.info, [`Group: skipped ${source} actuation of ${n.name} — manual lock held`]);
+          log(EVENT_TYPES.info, [`Group: skipped ${source} actuation of ${node.name} — manual lock held`]);
           return Promise.resolve({ ...base, ok: false, skipped: "manual-locked" as const });
         }
-        return n
-          .manualTrigger(coerceGroupValue(n.category, value), source, actor, latch)
+        return node
+          .manualTrigger(coerceGroupValue(node.category, value), source, actor, latch)
           .then((ok) => {
-            if (ok) persistNode(n);
+            if (ok) persistNode(node);
             return { ...base, ok };
           })
           .catch(() => ({ ...base, ok: false }));
@@ -200,8 +200,8 @@ export function initDeviceRoutes(app: Express) {
       response.send({
         ok: true,
         matched: targets.length,
-        applied: devices.filter((d) => d.ok).length,
-        skipped: devices.filter((d: any) => d.skipped).length,
+        applied: devices.filter((device) => device.ok).length,
+        skipped: devices.filter((device: any) => device.skipped).length,
         devices,
       });
     });
@@ -262,16 +262,16 @@ export function initDeviceRoutes(app: Express) {
     if (!node || node.category !== "voice-satellite") return response.send(false);
 
     const partial: { noiseLayers?: unknown[]; noiseLevel?: number; noiseTimerMin?: number } = {};
-    if (Array.isArray(layers) && layers.every((l: any) => l && typeof l.id === "string")) {
+    if (Array.isArray(layers) && layers.every((layer: any) => layer && typeof layer.id === "string")) {
       partial.noiseLayers = layers;
     }
     if (level !== undefined) {
-      const n = Number(level);
-      if (Number.isFinite(n)) partial.noiseLevel = Math.min(100, Math.max(0, Math.round(n)));
+      const number = Number(level);
+      if (Number.isFinite(number)) partial.noiseLevel = Math.min(100, Math.max(0, Math.round(number)));
     }
     if (timerMin !== undefined) {
-      const n = Number(timerMin);
-      if (Number.isFinite(n)) partial.noiseTimerMin = Math.min(720, Math.max(0, Math.round(n)));
+      const number = Number(timerMin);
+      if (Number.isFinite(number)) partial.noiseTimerMin = Math.min(720, Math.max(0, Math.round(number)));
     }
 
     const next = reconcileValueWrite(node.category, node.value, partial);

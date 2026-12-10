@@ -46,7 +46,7 @@ export function initTimerRoutes(app: Express) {
     // Deferred device command: `action` = [{id, value, channel?}] executed at fire time; then the
     // spoken `message` is optional (a silent deferred command is fine).
     const actions: TimerAction[] | null = Array.isArray(action)
-      ? action.filter((a: unknown): a is TimerAction => !!a && typeof (a as TimerAction).id === "string" && "value" in (a as object))
+      ? action.filter((entry: unknown): entry is TimerAction => !!entry && typeof (entry as TimerAction).id === "string" && "value" in (entry as object))
       : null;
     if (Array.isArray(action) && (!actions || actions.length !== action.length)) {
       return res.status(400).send({ ok: false, error: "each action needs {id, value, channel?}" });
@@ -80,7 +80,7 @@ export function initTimerRoutes(app: Express) {
   // List everything active: pending timers/reminders + running stopwatches.
   app.get("/timers", (_req, res) => {
     const now = new Date();
-    res.send({ ok: true, timers: TimersDB.active().map((r) => view(r, now)) });
+    res.send({ ok: true, timers: TimersDB.active().map((row) => view(row, now)) });
   });
 
   // Cancel a pending timer/reminder (or a running stopwatch) by id.
@@ -106,7 +106,7 @@ export function initTimerRoutes(app: Express) {
   app.post("/timers/track-stop", (req, res) => {
     const { id, activity } = req.body ?? {};
     const key = id ?? activity;
-    const running = key ? TimersDB.findRunning(String(key)) : TimersDB.active().find((r) => r.kind === "stopwatch");
+    const running = key ? TimersDB.findRunning(String(key)) : TimersDB.active().find((row) => row.kind === "stopwatch");
     if (!running) return res.status(404).send({ ok: false, error: "no matching running tracker" });
     const now = new Date();
     const stopped = TimersDB.stop(running.id, now.toISOString());

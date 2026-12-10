@@ -120,12 +120,12 @@ interface Pick {
 
 function pickBuild(category: string, chip: string | null, manifest: Record<string, string>): Pick | null {
   const dir = firmwareDir();
-  const perChip = (c: string): Pick => ({
-    key: `${category}@${c}`,
-    binPath: path.join(dir, category, c, "firmware.bin"),
+  const perChip = (chipName: string): Pick => ({
+    key: `${category}@${chipName}`,
+    binPath: path.join(dir, category, chipName, "firmware.bin"),
   });
   const legacy: Pick = { key: category, binPath: path.join(dir, category, "firmware.bin") };
-  const published = (p: Pick) => !!manifest[p.key] && fs.existsSync(p.binPath);
+  const published = (pick: Pick) => !!manifest[pick.key] && fs.existsSync(pick.binPath);
 
   if (chip) {
     const own = perChip(chip);
@@ -133,8 +133,8 @@ function pickBuild(category: string, chip: string | null, manifest: Record<strin
     return chip === "esp8266" && published(legacy) ? legacy : null;
   }
   const esp32Family = Object.keys(manifest)
-    .filter((k) => k.startsWith(`${category}@esp32`))
-    .map((k) => perChip(k.slice(category.length + 1)))
+    .filter((key) => key.startsWith(`${category}@esp32`))
+    .map((key) => perChip(key.slice(category.length + 1)))
     .filter(published);
   if (esp32Family.length === 1) return esp32Family[0];
   return published(legacy) ? legacy : null;

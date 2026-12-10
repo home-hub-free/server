@@ -12,12 +12,12 @@ import { resolvePlace, refreshPlace } from '../handlers/places.handler';
  */
 export function initPlacesRoutes(app: Express) {
   app.get('/places/resolve', async (request, response) => {
-    const q = typeof request.query.q === 'string' ? request.query.q.trim() : '';
-    if (!q) {
+    const query = typeof request.query.q === 'string' ? request.query.q.trim() : '';
+    if (!query) {
       response.send({ ok: true, place: null });
       return;
     }
-    const place = await resolvePlace(q).catch(() => null);
+    const place = await resolvePlace(query).catch(() => null);
     response.send({ ok: true, place });
   });
 

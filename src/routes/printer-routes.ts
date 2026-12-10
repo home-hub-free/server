@@ -80,7 +80,7 @@ async function forward(
   // Read the token per call so a hub restart is not needed to pick it up in tests.
   const token = process.env.PRINTER_NODE_TOKEN || "";
   try {
-    const r = await axios.request({
+    const upstream = await axios.request({
       method,
       url: `${nodeUrl(node)}${path}`,
       params: options.params,
@@ -91,8 +91,8 @@ async function forward(
       maxContentLength: Infinity,
       validateStatus: () => true, // mirror everything, even 4xx/5xx
     });
-    response.status(r.status).send(r.data);
-    return r.status >= 200 && r.status < 300 ? r.data : null;
+    response.status(upstream.status).send(upstream.data);
+    return upstream.status >= 200 && upstream.status < 300 ? upstream.data : null;
   } catch {
     response.status(502).send({ error: "printer node unreachable" });
     return null;
@@ -132,7 +132,7 @@ export function initPrinterRoutes(app: Express) {
       const abort = new AbortController();
       response.on("close", () => abort.abort());
       try {
-        const r = await axios.request({
+        const upstream = await axios.request({
           method: "get",
           url: `http://${node.ip}:${camPort()}${camPath}`,
           responseType: "stream",
@@ -140,14 +140,14 @@ export function initPrinterRoutes(app: Express) {
           signal: abort.signal,
           validateStatus: () => true,
         });
-        response.status(r.status);
+        response.status(upstream.status);
         for (const header of ["content-type", "content-length", "cache-control"]) {
-          if (r.headers?.[header]) response.setHeader(header, r.headers[header]);
+          if (upstream.headers?.[header]) response.setHeader(header, upstream.headers[header]);
         }
         // nginx (/api/) would otherwise buffer the stream into bursts.
         if (live) response.setHeader("X-Accel-Buffering", "no");
-        r.data.on("error", () => response.end());
-        r.data.pipe(response);
+        upstream.data.on("error", () => response.end());
+        upstream.data.pipe(response);
       } catch {
         if (!response.headersSent) response.status(502).send({ error: "printer camera unreachable" });
       }
@@ -241,7 +241,7 @@ function spokenName(file: unknown): string {
  */
 export function printerEvent(previous: any, current: any, lang: string = process.env.PRINTER_ANNOUNCE_LANG || "es"): PrinterEvent | null {
   const lines = lang === "en" ? LINES.en : LINES.es;
-  const isFault = (v: any) => typeof v?.error === "string" && v.error.startsWith("temperature fault");
+  const isFault = (value: any) => typeof value?.error === "string" && value.error.startsWith("temperature fault");
   if (isFault(current) && !isFault(previous)) return { kind: "fault", text: lines.fault() };
 
   const before = previous?.state;

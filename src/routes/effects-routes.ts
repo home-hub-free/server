@@ -12,7 +12,7 @@ export const EffectsDB = new EffectsRepo();
 // Resolve a node id to its category — only needed to normalize a flat
 // rule that arrives without a `set` channel. Falls back to undefined.
 const resolveCategory = (id: string): string | undefined =>
-  nodes.find((n) => String(n.id) === String(id))?.category;
+  nodes.find((node) => String(node.id) === String(id))?.category;
 
 /**
  * Accept either the normalized contract (preferred — what the dashboard
@@ -66,10 +66,10 @@ const HHMM_RE = /^\d{2}:\d{2}$/;
 
 /** D10: "HH:MM" (24h, zero-padded) with valid ranges — the only time format the
  *  scheduler and time-conditions accept (solar refs aren't authorable yet). */
-function isValidTime(s: string): boolean {
-  if (!HHMM_RE.test(s)) return false;
-  const [h, m] = s.split(":").map(Number);
-  return h <= 23 && m <= 59;
+function isValidTime(text: string): boolean {
+  if (!HHMM_RE.test(text)) return false;
+  const [hour, minute] = text.split(":").map(Number);
+  return hour <= 23 && minute <= 59;
 }
 
 /**
@@ -87,10 +87,10 @@ function validateEffect(effect: Effect): string | null {
     return `invalid trigger time "${effect.trigger.at}" — expected HH:MM`;
   }
   for (const arm of effect.arms) {
-    for (const c of arm.when) {
-      if (c.kind !== "time") continue;
-      if (!isValidTime(c.from)) return `invalid condition time "${c.from}" — expected HH:MM`;
-      if (c.to !== undefined && !isValidTime(c.to)) return `invalid condition time "${c.to}" — expected HH:MM`;
+    for (const condition of arm.when) {
+      if (condition.kind !== "time") continue;
+      if (!isValidTime(condition.from)) return `invalid condition time "${condition.from}" — expected HH:MM`;
+      if (condition.to !== undefined && !isValidTime(condition.to)) return `invalid condition time "${condition.to}" — expected HH:MM`;
     }
   }
   return null;
@@ -114,8 +114,8 @@ export function initEffectsRoutes(app: Express) {
   // not shown to the dashboard as live rules.
   app.get("/get-effects-dynamic", (request, response) => {
     const now = Date.now();
-    const live = (s: { once?: boolean; firedAt?: string | null; expiresAt?: string | null }) =>
-      !s.once || (!s.firedAt && !(s.expiresAt && Date.parse(s.expiresAt) <= now));
+    const live = (effect: { once?: boolean; firedAt?: string | null; expiresAt?: string | null }) =>
+      !effect.once || (!effect.firedAt && !(effect.expiresAt && Date.parse(effect.expiresAt) <= now));
     const all = EffectsDB.summaries();
     response.send(request.query?.all ? all : all.filter(live));
   });
@@ -140,11 +140,11 @@ export function initEffectsRoutes(app: Express) {
     const parsed: Effect[] = (effects || []).map(toEffect);
     const deduped: Effect[] = [];
     const seen = new Set<string>();
-    for (const e of parsed) {
-      const key = canonicalEffect(e);
+    for (const effect of parsed) {
+      const key = canonicalEffect(effect);
       if (seen.has(key)) continue;
       seen.add(key);
-      deduped.push(e);
+      deduped.push(effect);
     }
     EffectsDB.setAll(deduped);
     onEffectsChanged();

@@ -14,15 +14,15 @@ import { requireAuth } from "../auth/middleware";
  * can too. `POST /guests/declare` is the idempotent "learn this in one sentence"
  * shape the voice path needs: create-or-update by name plus one relation.
  */
-function toTreatment(v: unknown): Treatment | undefined {
-  if (v === undefined || v === null) return undefined;
-  return v === "tu" || v === "usted" ? v : "";
+function toTreatment(value: unknown): Treatment | undefined {
+  if (value === undefined || value === null) return undefined;
+  return value === "tu" || value === "usted" ? value : "";
 }
 
-function cleanAliases(v: unknown): string[] | undefined {
-  if (v === undefined) return undefined;
-  if (!Array.isArray(v)) return [];
-  return v.map((a) => String(a).trim()).filter(Boolean);
+function cleanAliases(value: unknown): string[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) return [];
+  return value.map((alias) => String(alias).trim()).filter(Boolean);
 }
 
 export function initGuestsRoutes(app: Express) {
@@ -34,9 +34,9 @@ export function initGuestsRoutes(app: Express) {
   });
 
   app.get("/guests/:id", (req, res) => {
-    const g = guestsRepo.getById(req.params.id);
-    if (!g) return res.status(404).json({ ok: false, error: "not found" });
-    return res.json({ ok: true, guest: g });
+    const guest = guestsRepo.getById(req.params.id);
+    if (!guest) return res.status(404).json({ ok: false, error: "not found" });
+    return res.json({ ok: true, guest: guest });
   });
 
   app.post("/guests", requireAuth, (req, res) => {
@@ -45,10 +45,10 @@ export function initGuestsRoutes(app: Express) {
       return res.status(400).json({ ok: false, error: "name required" });
     }
     const rels: Array<{ memberId: string; relation: string }> = Array.isArray(relations)
-      ? relations.filter((r: any) => r && typeof r.memberId === "string" && typeof r.relation === "string" && r.relation.trim())
+      ? relations.filter((relation: any) => relation && typeof relation.memberId === "string" && typeof relation.relation === "string" && relation.relation.trim())
       : [];
-    for (const r of rels) {
-      if (!usersRepo.getById(r.memberId)) return res.status(404).json({ ok: false, error: `unknown member ${r.memberId}` });
+    for (const relation of rels) {
+      if (!usersRepo.getById(relation.memberId)) return res.status(404).json({ ok: false, error: `unknown member ${relation.memberId}` });
     }
     try {
       const guest = guestsRepo.create({
@@ -87,8 +87,8 @@ export function initGuestsRoutes(app: Express) {
         created = true;
       } else {
         const patch: { treatment?: Treatment; aliases?: string[]; notes?: string } = {};
-        const t = toTreatment(treatment);
-        if (t !== undefined) patch.treatment = t;
+        const given = toTreatment(treatment);
+        if (given !== undefined) patch.treatment = given;
         const al = cleanAliases(aliases);
         if (al) patch.aliases = [...new Set([...guest.aliases, ...al])];
         if (typeof notes === "string") patch.notes = notes;

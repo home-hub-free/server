@@ -46,14 +46,14 @@ interface SensorSnap {
 // Local ISO-8601 with offset (e.g. 2026-06-22T15:56:15-06:00). Unlike Date.toISOString() (always
 // UTC "Z"), this matches dayPart/hour — which are local (getHours) — so the reader never sees a
 // UTC timestamp paired with a local hour.
-function localISO(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const tz = d.getTimezoneOffset(); // minutes; positive when local is behind UTC (CST → 360)
+function localISO(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const tz = date.getTimezoneOffset(); // minutes; positive when local is behind UTC (CST → 360)
   const sign = tz <= 0 ? "+" : "-";
   const abs = Math.abs(tz);
   return (
-    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` +
-    `T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}` +
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
+    `T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}` +
     `${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`
   );
 }
@@ -82,11 +82,11 @@ function weatherSnap() {
     sunset: astro.sunset ? localISO(astro.sunset) : null,
     // Multi-day outlook (today + upcoming) so the reader can answer "weather for the week" from
     // local state. Compact per-day shape (date + low/high + description); index 0 is today.
-    daily: (forecast.dailyForecast || []).map((d) => ({
-      date: d.date,
-      min: d.minTemp,
-      max: d.maxTemp,
-      description: d.description,
+    daily: (forecast.dailyForecast || []).map((day) => ({
+      date: day.date,
+      min: day.minTemp,
+      max: day.maxTemp,
+      description: day.description,
     })),
     updatedAt: localISO(weatherLastUpdated),
   };
@@ -107,34 +107,34 @@ function ambientWithGain(now: number): Record<string, AmbientDigest & { speakGai
 export function initStateRoutes(app: Express): void {
   app.get("/state", (_req, res) => {
     const now = new Date();
-    const deviceSnaps: DeviceSnap[] = deviceNodes().map((d) => ({
-      id: d.id,
-      name: d.name,
-      category: d.category,
-      value: d.value,
-      zone: d.zone || undefined,
-      unit: d.unit || undefined,
-      manual: d.manual,
-      operationalRanges: d.operationalRanges || [],
-      online: !!d.ip,
-      lastPingMs: d.lastPing ? now.getTime() - new Date(d.lastPing).getTime() : -1,
+    const deviceSnaps: DeviceSnap[] = deviceNodes().map((device) => ({
+      id: device.id,
+      name: device.name,
+      category: device.category,
+      value: device.value,
+      zone: device.zone || undefined,
+      unit: device.unit || undefined,
+      manual: device.manual,
+      operationalRanges: device.operationalRanges || [],
+      online: !!device.ip,
+      lastPingMs: device.lastPing ? now.getTime() - new Date(device.lastPing).getTime() : -1,
     }));
 
-    const sensorSnaps: SensorSnap[] = sensorNodes().map((s) => ({
-      id: s.id,
-      name: s.name,
-      type: s.type,
-      sensorType: s.category,
-      value: s.value,
-      zone: s.zone || undefined,
-      unit: s.unit || undefined,
+    const sensorSnaps: SensorSnap[] = sensorNodes().map((sensor) => ({
+      id: sensor.id,
+      name: sensor.name,
+      type: sensor.type,
+      sensorType: sensor.category,
+      value: sensor.value,
+      zone: sensor.zone || undefined,
+      unit: sensor.unit || undefined,
     }));
 
     const zones = Array.from(
       new Set(
         [...deviceSnaps, ...sensorSnaps]
-          .map((x) => x.zone)
-          .filter((z): z is string => !!z),
+          .map((snap) => snap.zone)
+          .filter((zone): zone is string => !!zone),
       ),
     ).sort();
 
@@ -182,9 +182,9 @@ export function initStateRoutes(app: Express): void {
   app.get("/presence", (req, res) => {
     const zoneParam = typeof req.query.zone === "string" ? req.query.zone.trim().toLowerCase() : undefined;
     const zones = [...presenceByZone().values()]
-      .filter((z) => !zoneParam || z.zone.toLowerCase() === zoneParam)
-      .sort((a, b) => a.zone.localeCompare(b.zone));
-    res.json({ ok: true, anyoneHome: zones.some((z) => z.occupied), zones });
+      .filter((entry) => !zoneParam || entry.zone.toLowerCase() === zoneParam)
+      .sort((first, second) => first.zone.localeCompare(second.zone));
+    res.json({ ok: true, anyoneHome: zones.some((entry) => entry.occupied), zones });
   });
 
   // Producer seam for the camera world-model: the vision-service POSTs a per-zone occupancy+identity
@@ -221,19 +221,19 @@ export function initStateRoutes(app: Express): void {
   app.get("/rooms", (req, res) => {
     const zoneParam = typeof req.query.zone === "string" ? req.query.zone.trim() : undefined;
     const fused = liveRooms(Date.now());
-    let rooms = Object.values(fused).sort((a, b) => a.zone.localeCompare(b.zone));
+    let rooms = Object.values(fused).sort((first, second) => first.zone.localeCompare(second.zone));
     if (zoneParam) {
       const zl = zoneParam.toLowerCase();
-      rooms = rooms.filter((r) => r.zone.toLowerCase() === zl);
+      rooms = rooms.filter((room) => room.zone.toLowerCase() === zl);
     }
-    const people = rooms.flatMap((r) => (r.people ?? []).map((p) => ({ zone: r.zone, ...p })));
+    const people = rooms.flatMap((room) => (room.people ?? []).map((person) => ({ zone: room.zone, ...person })));
     const out: Record<string, unknown> = {
       ok: true,
-      anyoneHome: rooms.some((r) => r.occupied),
+      anyoneHome: rooms.some((room) => room.occupied),
       rooms,
       people,
     };
-    if (zoneParam) out.occupied = rooms.some((r) => r.occupied); // definitive answer for one room
+    if (zoneParam) out.occupied = rooms.some((room) => room.occupied); // definitive answer for one room
     res.json(out);
   });
 }

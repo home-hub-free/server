@@ -65,8 +65,8 @@ const TENS: Record<number, string> = {
 /** Integer 0–100 → Spanish words. Defensively rounds and clamps out-of-domain input
  * (never throws) — the volume channel is already range-clamped by the time this runs,
  * but the helper stays safe standalone since it renders text for a device action. */
-export function spanishNumber(n: number): string {
-  const value = Math.min(100, Math.max(0, Math.round(Number.isFinite(n) ? n : 0)));
+export function spanishNumber(number: number): string {
+  const value = Math.min(100, Math.max(0, Math.round(Number.isFinite(number) ? number : 0)));
 
   if (value === 100) return "cien";
   if (value < 20) return UNITS_0_19[value];

@@ -21,12 +21,12 @@ export function initBatteryRoutes(app: Express) {
       node: req.query.node ? String(req.query.node) : undefined,
       days, now: new Date(), lat: LAT, lng: LNG, detail: req.query.detail === "1" || req.query.detail === "true",
       live: (id) => {
-        const n = findNode(id);
-        if (!n) return undefined;
-        const want = liveWakeWant(n);
-        return { zone: n.zone || undefined, batteryAt: n.batteryAt, sleepS: n.sleepS, wantS: want.s, wantWhy: want.why };
+        const node = findNode(id);
+        if (!node) return undefined;
+        const want = liveWakeWant(node);
+        return { zone: node.zone || undefined, batteryAt: node.batteryAt, sleepS: node.sleepS, wantS: want.s, wantWhy: want.why };
       },
     });
-    return res.json({ ok: true, days, flagged: boards.filter((b) => b.flag).map((b) => b.board), boards });
+    return res.json({ ok: true, days, flagged: boards.filter((board) => board.flag).map((board) => board.board), boards });
   });
 }
