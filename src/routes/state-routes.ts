@@ -25,6 +25,7 @@ interface DeviceSnap {
   name: string;
   category: string;
   value: any;
+  channels?: unknown[];
   zone?: string;
   unit?: string;
   manual: boolean;
@@ -112,6 +113,8 @@ export function initStateRoutes(app: Express): void {
       name: d.name,
       category: d.category,
       value: d.value,
+      // The parts of a device with several values: which one a number is for, which can be written (the harness's house_set reads them).
+      channels: d.channels?.length ? d.channels : undefined,
       zone: d.zone || undefined,
       unit: d.unit || undefined,
       manual: d.manual,
