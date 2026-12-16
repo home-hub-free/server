@@ -13,7 +13,7 @@ import { EffectsDB } from "./effects-routes";
 import { forecast, astro, weatherLastUpdated } from "../handlers/forecast.handler";
 import { recordAmbient, ambientByZone, type AmbientDigest } from "../ambient/ambient.store";
 import { recordVision } from "../ambient/vision.store";
-import { recordVoice } from "../ambient/voice.store";
+import { recordVoice, voiceByZone } from "../ambient/voice.store";
 import { requireAuth } from "../auth/middleware";
 import { presenceByZone, liveRooms } from "../ambient/live-rooms";
 import { dayPart } from "../ambient/daypart";
@@ -214,6 +214,13 @@ export function initStateRoutes(app: Express): void {
       return;
     }
     res.json({ ok: true, heard });
+  });
+
+  // The same voices, read back: who was heard in each room just now (id, name, confidence, heardAt), stale
+  // ones pruned. The vision service reads it to give a recognised voice's name to the one body a camera sees
+  // there and cannot place. It names people, so it needs the service token too.
+  app.get("/voice-presence", requireAuth, (_req, res) => {
+    res.json({ ok: true, zones: voiceByZone() });
   });
 
   // Fused per-zone "who's around" world-model — the reader reads THIS instead of
