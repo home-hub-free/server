@@ -71,14 +71,15 @@ export interface EventMeta {
    * Mirrors `actor`: additive + optional, so existing consumers ignore it. Stamped
    * by the box-side vision-service (NOT the hub — the hub never sees frames) on the
    * person/occupancy events it publishes; resolves to the SAME `users` roster as the
-   * voice envelope, differing only in `via:"face"`. `id` is a `users.id`, a
+   * voice envelope, differing only in `via`: "face" when a face named them, "body" when the
+   * look of their body carried a name a face gave earlier that day. `id` is a `users.id`, a
    * `guest:<n>` handle, or null (unknown). The hub only owns the shared TYPE so any
    * in-hub consumer (and the shared contract) understands the field. */
   identity?: {
     id: string | null;
     name: string | null;
     class: "household" | "guest" | "unknown";
-    via: "face";
+    via: "face" | "body";
     confidence: number;
   };
 }
