@@ -140,4 +140,11 @@ describe("handled", () => {
     expect(read({ ...seen, thing: "seen:ana:sala", person: "ana" })).toBeNull();
     expect(read({ ...seen, source: "talk", thing: "talk:1", from: null, to: null, guess: true, text: "x" })).toBeNull();
   });
+
+  it("a stay (who was where doing what) is kept with its activity word and handled like a person seen", () => {
+    timer("p", at(7, 10), { for_person: "david" });
+    const stay = pat({ kind: "person", source: "stays", thing: "did:david:cocina:cocinando", node: null, channel: null, value: null, zone: "cocina", person: "david", text: "cocinando" });
+    expect(read(stay)).toEqual({ by: "calendar", id: "p" });
+    expect(read({ ...stay, thing: "did:ana:cocina:cocinando", person: "ana" })).toBeNull();
+  });
 });

@@ -7,7 +7,8 @@ import type { PatternRow } from "./patterns.repo";
  *    to the same on/off, or a pending recurring calendar row whose `action` sets that node the same way at such a time.
  *    A sensor rule does not count: the person still does it by hand.
  *  - room: an enabled effect triggered by a sensor in that zone.
- *  - person seen by the cameras: a pending recurring calendar row for that person at such a time.
+ *  - person seen by the cameras, or beginning an activity in a room (a stay): a pending recurring calendar row for
+ *    that person at such a time.
  *  - talk: never (meaning is not matched in the hub).
  * Times are local to the hub, which runs in the house's timezone.
  */
@@ -75,7 +76,8 @@ export function handledOf(p: PatternRow, personNames: string[] = []): Handled {
     return null;
   }
 
-  if (p.kind === "person" && p.source === "cameras" && p.person) {
+  // a member seen coming into a room, or beginning an activity in it (a stay): a calendar row for them at that hour
+  if (p.kind === "person" && (p.source === "cameras" || p.source === "stays") && p.person) {
     const who = [p.person, ...personNames].map((s) => s.toLowerCase());
     for (const t of calendarStmt.all() as { id: string; fire_at: string; for_person: string | null }[]) {
       if (t.for_person && who.includes(t.for_person.toLowerCase()) && inWindow(localMinutes(t.fire_at), from, to)) return { by: "calendar", id: t.id };

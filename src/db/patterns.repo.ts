@@ -7,7 +7,7 @@ import { db } from "./connection";
  * doing it) is worked out on read, never stored.
  */
 export const PATTERN_KINDS = ["device", "room", "person"] as const;
-export const PATTERN_SOURCES = ["hand", "rooms", "cameras", "talk"] as const;
+export const PATTERN_SOURCES = ["hand", "rooms", "cameras", "stays", "talk"] as const;
 export type PatternState = "live" | "gone" | "dismissed";
 
 export interface PatternMark { day: string; hit: boolean }

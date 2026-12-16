@@ -28,7 +28,7 @@ function problem(p: any): string | null {
   if (!p || typeof p !== "object") return "a pattern must be an object";
   if (p.id !== undefined && p.id !== null && !Number.isInteger(p.id)) return "id must be an integer";
   if (!PATTERN_KINDS.includes(p.kind)) return "kind must be device, room or person";
-  if (!PATTERN_SOURCES.includes(p.source)) return "source must be hand, rooms, cameras or talk";
+  if (!PATTERN_SOURCES.includes(p.source)) return "source must be hand, rooms, cameras, stays or talk";
   if (!isStr(p.thing) || !isStr(p.rhythm)) return "thing and rhythm are required";
   if (![p.node, p.channel, p.zone, p.person, p.flag, p.text].every(strOrNull)) return "node, channel, zone, person, flag and text must be text or null";
   if (!clockOrNull(p.from) || !clockOrNull(p.to)) return "from and to must be HH:MM or null";
